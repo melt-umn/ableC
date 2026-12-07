@@ -18,6 +18,11 @@ e::Expr ::= txt::String
   e.pp = text(txt);
   e.typerep = errorType(); -- error("Need a type on txtExpr");
   e.isLValue = false;
+
+  e.defsSG := [];
+  e.bindDefsSG := [];
+  e.globalDefsSG := [];
+  e.functionScopeDefsSG := [];
 }
 abstract production txtStmt
 s::Stmt ::= txt::String
@@ -25,6 +30,11 @@ s::Stmt ::= txt::String
   propagate host, errors, globalDecls, functionDecls, defs, functionDefs,
     freeVariables, labelDefs;
   s.pp = text(txt);
+
+  s.defsSG := [];
+  s.globalDefsSG := [];
+  s.functionScopeDefsSG := [];
+  s.outScope = s.envScope;
 }
 
 abstract production txtDecl
@@ -32,6 +42,10 @@ d::Decl ::= txt::String
 {
   propagate host, errors, globalDecls, functionDecls, defs, freeVariables;
   d.pp = text(txt);
+
+  d.defsSG := [];
+  d.globalDefsSG := [];
+  d.functionScopeDefsSG := [];
 }
 
 {- ------------------------------------------------------------

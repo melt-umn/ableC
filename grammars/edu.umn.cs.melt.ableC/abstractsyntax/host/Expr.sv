@@ -3,7 +3,8 @@ grammar edu:umn:cs:melt:ableC:abstractsyntax:host;
 tracked nonterminal Expr with pp, host, globalDecls, functionDecls, errors,
   defs, env, envScope, freeVariables, typerep, isLValue, isSimple, integerConstantValue,
   controlStmtContext,
-  bindName, bindRefExpr, bindDefs, hostBindDecl;
+  bindName, bindRefExpr, bindDefs, hostBindDecl,
+  defsSG, bindDefsSG, globalDefsSG, functionScopeDefsSG;
 
 flowtype Expr = decorate {env, envScope, controlStmtContext},
   isLValue {decorate}, isSimple {decorate}, integerConstantValue {decorate},
@@ -56,6 +57,11 @@ top::Expr ::= msg::[Message]
   top.pp = ppConcat([ text("/*"), text(messagesToStringNoOriginsCheck(msg)), text("*/") ]);
   top.errors := msg;
   top.typerep = errorType();
+
+  top.defsSG := [];
+  top.bindDefsSG := [];
+  top.globalDefsSG := [];
+  top.functionScopeDefsSG := [];
 }
 -- TODO, this production is interfering and could lose errors in an analysis
 abstract production warnExpr
@@ -75,12 +81,19 @@ Expr ::= msg::[Message] e::Expr
 abstract production qualifiedExpr
 top::Expr ::= q::Qualifiers e::Expr
 {
-  propagate env, envScope, errors, globalDecls, functionDecls, defs, freeVariables, controlStmtContext;
+  propagate env, errors, globalDecls, functionDecls, defs, freeVariables, controlStmtContext;
   top.host = e.host;
   top.typerep = addQualifiers(q.qualifiers, e.typerep);
   top.pp = pp"qualifiedExpr (${ppImplode(space(), q.pps)} (${e.pp}))";
   top.isLValue = e.isLValue;
   q.typeToQualify = e.typerep;
+
+  e.envScope = top.envScope;
+
+  top.defsSG := e.defsSG;
+  top.bindDefsSG := e.bindDefsSG;
+  top.globalDefsSG := e.globalDefsSG;
+  top.functionScopeDefsSG := e.functionScopeDefsSG;
 }
 -- only wrap in qualifiedExpr if have qualifiers to wrap with
 function wrapQualifiedExpr
@@ -107,7 +120,7 @@ Expr ::= id::Name
 abstract production declRefExpr
 top::Expr ::= id::Name
 { -- Reference to a value. (Either a Decl or a EnumItem)
-  propagate env, envScope, host, errors, globalDecls, functionDecls, defs, controlStmtContext;
+  propagate env, host, errors, globalDecls, functionDecls, defs, controlStmtContext;
   top.pp = parens( id.pp );
   top.typerep = id.valueItem.typerep;
   top.freeVariables := top.typerep.freeVariables ++ [^id];
@@ -119,6 +132,13 @@ top::Expr ::= id::Name
   top.errors <-
     if id.valueItem.isItemValue then []
     else [errFromOrigin(id, "'" ++ id.name ++ "' does not refer to a value.")];
+
+  id.envScope = top.envScope;
+
+  top.defsSG := [];
+  top.bindDefsSG := [];
+  top.globalDefsSG := [];
+  top.functionScopeDefsSG := [];
 }
 abstract production stringLiteral
 top::Expr ::= l::String
@@ -130,6 +150,11 @@ top::Expr ::= l::String
       builtinType(foldQualifier([]), signedType(charType())),
       nilQualifier(), normalArraySize(), incompleteArrayType());
   top.isSimple = true;
+
+  top.defsSG := [];
+  top.bindDefsSG := [];
+  top.globalDefsSG := [];
+  top.functionScopeDefsSG := [];
 }
 abstract production parenExpr
 top::Expr ::= e::Expr
@@ -145,10 +170,11 @@ top::Expr ::= lhs::Expr  rhs::Expr
   top.pp = parens( ppConcat([ lhs.pp, brackets( rhs.pp )]) );
 
   lhs.env = top.env;
-  lhs.envScope = top.envScope;
   rhs.env = addEnv(lhs.defs, lhs.env);
-  -- New SG node, LEX edge to lhs.envScope, define inhs using lhs.defs
-  rhs.envScope = newScopeLex(lhs.envScope, lhs.defs);
+
+  lhs.envScope = top.envScope;
+  rhs.envScope = top.envScope;
+  
   propagate controlStmtContext;
 
   forwards to
@@ -187,6 +213,11 @@ top::Expr ::= @lhs::Expr  @rhs::Expr
                 | left(_) -> []
                 | right(m) -> m
                 end;
+
+  top.defsSG := []; -- ?
+  top.bindDefsSG := []; -- ?
+  top.globalDefsSG := lhs.globalDefsSG ++ rhs.globalDefsSG;
+  top.functionScopeDefsSG := lhs.functionScopeDefsSG ++ rhs.functionScopeDefsSG;
 }
 
 {- Calls where the function expression is just an identifier. -}
@@ -198,6 +229,7 @@ top::Expr ::= f::Name  a::Exprs
 
   f.env = top.env;
   f.envScope = top.envScope;
+  
   forwards to f.valueItem.directCallHandler(^f, @a);
 }
 
@@ -230,6 +262,7 @@ top::Expr ::= f::Name a::Exprs result::Expr
 {
   a.env = top.env;
   a.envScope = top.envScope;
+
   a.controlStmtContext = top.controlStmtContext;
   forwards to @result;
 }
@@ -296,22 +329,26 @@ top::Expr ::= @f::Expr  a::Exprs
     end;
 
   a.env = addEnv(f.defs, f.env);
-  -- New SG node, LEX edge to f.envScope, define inhs using f.defs
-  a.envScope = newScopeLex(f.envScope, f.defs);
   a.controlStmtContext = top.controlStmtContext;
+
+  a.envScope = newScopeLex(f.envScope, f.defsSG);
+
+  top.defsSG := a.defsSG;
+  top.bindDefsSG := a.bindDefsSG;
+  top.globalDefsSG := f.globalDefsSG ++ a.globalDefsSG;
+  top.functionScopeDefsSG := f.functionScopeDefsSG ++ a.functionScopeDefsSG;
 }
 
 abstract production unevaluatedBuiltinFunctionCallExpr
 top::Expr ::= func::Name  args::Exprs
 {
-  propagate controlStmtContext, defs, env, envScope, errors, functionDecls, globalDecls, host;
+  propagate controlStmtContext, defs, env, errors, functionDecls, globalDecls, host;
   top.freeVariables := ^func :: args.freeVariables;
   top.pp = parens(ppConcat([func.pp, parens(ppImplode(cat(comma(), space()), args.pps))]));
 
   production funcExpr :: Expr = declRefExpr(@func);
   funcExpr.controlStmtContext = top.controlStmtContext;
   funcExpr.env = top.env;
-  funcExpr.envScope = top.envScope;
 
   local funcAsFuncType :: Either<Pair<Type FunctionType> [Message]> =
     case func.valueItem.typerep.defaultFunctionArrayLvalueConversion of
@@ -344,6 +381,15 @@ top::Expr ::= func::Name  args::Exprs
     | left(_) -> false
     | right(_) -> true -- suppress errors
     end;
+
+  func.envScope = top.envScope;
+  args.envScope = top.envScope;
+  funcExpr.envScope = top.envScope;
+
+  top.defsSG := args.defsSG;
+  top.bindDefsSG := args.bindDefsSG;
+  top.globalDefsSG := args.globalDefsSG;
+  top.functionScopeDefsSG := args.functionScopeDefsSG;
 }
 
 abstract production memberCallExpr
@@ -425,6 +471,11 @@ top::Expr ::= @lhs::Expr  deref::Boolean  rhs::Name
       else []
     end;
   top.isSimple = !deref && lhs.isSimple;
+
+  top.defsSG := []; -- ?
+  top.bindDefsSG := []; -- ?
+  top.globalDefsSG := lhs.globalDefsSG;
+  top.functionScopeDefsSG := lhs.functionScopeDefsSG;
 }
 
 abstract production conditionalExpr
@@ -445,20 +496,24 @@ top::Expr ::= cond::Expr  t::Expr  e::Expr
     else e.integerConstantValue;
 
   cond.env = top.env;
-  cond.envScope = top.envScope;
   t.env = addEnv(cond.defs, cond.env);
-  -- New SG node, LEX edge to cond.envScope, define inhs using cond.defs
-  t.envScope = newScopeLex(cond.envScope, cond.defs);
   e.env = addEnv(t.defs, t.env);
-  -- New SG node, LEX edge to t.envScope, define inhs using t.defs
-  e.envScope = newScopeLex(t.envScope, t.defs);
 
   -- TODO: type checking!!
+
+  cond.envScope = top.envScope;
+  t.envScope = newScopeLex(cond.envScope, cond.defsSG);
+  e.envScope = newScopeLex(cond.envScope, cond.defsSG);
+
+  top.defsSG := []; -- ?
+  top.bindDefsSG := []; -- ?
+  top.globalDefsSG := cond.globalDefsSG ++ t.globalDefsSG ++ e.globalDefsSG;
+  top.functionScopeDefsSG := cond.functionScopeDefsSG ++ t.functionScopeDefsSG ++ e.functionScopeDefsSG;
 }
 abstract production binaryConditionalExpr -- GCC extension.
 top::Expr ::= cond::Expr  e::Expr
 {
-  propagate env, envScope, host, errors, globalDecls, functionDecls, defs, controlStmtContext;
+  propagate env, host, errors, globalDecls, functionDecls, defs, controlStmtContext;
   top.pp = ppConcat([ cond.pp, space(), text("?:"), space(), e.pp]);
   top.freeVariables := cond.freeVariables ++ removeDefsFromNames(cond.defs, e.freeVariables);
 
@@ -470,6 +525,14 @@ top::Expr ::= cond::Expr  e::Expr
     else e.integerConstantValue;
 
   -- TODO: type checking!!
+
+  cond.envScope = top.envScope;
+  e.envScope = top.envScope;
+
+  top.defsSG := []; -- ?
+  top.bindDefsSG := []; -- ?
+  top.globalDefsSG := cond.globalDefsSG ++ e.globalDefsSG;
+  top.functionScopeDefsSG := cond.functionScopeDefsSG ++ e.functionScopeDefsSG;
 }
 abstract production explicitCastExpr
 top::Expr ::= ty::TypeName  e::Expr
@@ -481,12 +544,17 @@ top::Expr ::= ty::TypeName  e::Expr
   top.integerConstantValue = e.integerConstantValue;
 
   ty.env = top.env;
-  ty.envScope = top.envScope;
   e.env = addEnv(ty.defs, ty.env);
-  -- New SG node, LEX edge to ty.envScope, define inhs using ty.defs
-  e.envScope = newScopeLex(ty.envScope, ty.defs);
 
   -- TODO: type checking!!
+
+  ty.envScope = top.envScope;
+  e.envScope = newScopeLex(ty.envScope, ty.defsSG);
+
+  top.defsSG := []; -- ?
+  top.bindDefsSG := []; -- ?
+  top.globalDefsSG := ty.globalDefsSG ++ e.globalDefsSG;
+  top.functionScopeDefsSG := ty.functionScopeDefsSG ++ e.functionScopeDefsSG;
 }
 abstract production compoundLiteralExpr
 top::Expr ::= ty::TypeName  init::InitList
@@ -497,12 +565,12 @@ top::Expr ::= ty::TypeName  init::InitList
   ty.env = top.env;
   ty.envScope = top.envScope;
   init.env = addEnv(ty.defs, ty.env);
-  -- New SG node, LEX edge to ty.envScope, define inhs using ty.defs
-  init.envScope = newScopeLex(ty.envScope, ty.defs);
   init.expectedType = ty.typerep;
 
   local prod::CompoundLiteral = fromMaybe(defaultCompoundLiteralExpr, ty.typerep.compoundLiteralProd);
   forwards to prod(ty, init);
+  
+  init.envScope = newScopeLex(ty.envScope, ty.defsSG);
 }
 abstract production defaultCompoundLiteralExpr implements CompoundLiteral
 top::Expr ::= @ty::TypeName  @init::InitList
@@ -536,6 +604,11 @@ top::Expr ::= @ty::TypeName  @init::InitList
     | _, _, _ -> []
     end;
   init.expectedTypes = fromMaybe([ty.typerep], objectMembers(top.env, ty.typerep));
+
+  top.defsSG := []; -- ?
+  top.bindDefsSG := []; -- ?
+  top.globalDefsSG := ty.globalDefsSG ++ init.globalDefsSG;
+  top.functionScopeDefsSG := ty.functionScopeDefsSG ++ init.functionScopeDefsSG;
 }
 -- C11 forbids empty initializer braces, but it is an error to include a scalar if one is
 -- initializing an empty struct (gcc extension.)
@@ -567,6 +640,11 @@ top::Expr ::=
   top.pp = parens( text("__func__") );
   top.typerep = pointerType(nilQualifier(),
   builtinType(foldQualifier([constQualifier()]), signedType(charType()))); -- const char *
+
+  top.defsSG := [];
+  top.bindDefsSG := [];
+  top.globalDefsSG := [];
+  top.functionScopeDefsSG := [];
 }
 
 -- C11
@@ -593,11 +671,17 @@ top::Expr ::= e::Expr  gl::GenericAssocs  def::MaybeExpr
   gl.selectionType = e.typerep;
 
   -- TODO: type checking!!
+
+  top.defsSG := []; -- ?
+  top.bindDefsSG := []; -- ?
+  top.globalDefsSG := e.globalDefsSG ++ gl.globalDefsSG ++ def.globalDefsSG;
+  top.functionScopeDefsSG := e.functionScopeDefsSG ++ gl.functionScopeDefsSG ++ def.functionScopeDefsSG;
 }
 
 tracked nonterminal GenericAssocs with pps, host, errors, globalDecls, functionDecls,
   defs, env, envScope, selectionType, compatibleSelections, freeVariables,
-  controlStmtContext;
+  controlStmtContext,
+  globalDefsSG, functionScopeDefsSG;
 flowtype GenericAssocs = decorate {env, envScope, controlStmtContext},
   compatibleSelections {decorate, selectionType};
 
@@ -611,16 +695,23 @@ abstract production consGenericAssoc
 top::GenericAssocs ::= h::GenericAssoc  t::GenericAssocs
 {
   top.pps = h.pp :: t.pps;
+
+  top.globalDefsSG := h.globalDefsSG ++ t.globalDefsSG;
+  top.functionScopeDefsSG := h.functionScopeDefsSG ++ t.functionScopeDefsSG;
 }
 abstract production nilGenericAssoc
 top::GenericAssocs ::=
 {
   top.pps = [];
+
+  top.globalDefsSG := [];
+  top.functionScopeDefsSG := [];
 }
 
 tracked nonterminal GenericAssoc with pp, host, globalDecls, functionDecls,
   errors, defs, env, envScope, selectionType, compatibleSelections, freeVariables, 
-  controlStmtContext;
+  controlStmtContext,
+  globalDefsSG, functionScopeDefsSG;
 flowtype GenericAssoc = decorate {env, envScope, controlStmtContext},
   compatibleSelections {decorate, selectionType};
 
@@ -634,6 +725,9 @@ top::GenericAssoc ::= ty::TypeName  fun::Expr
     if compatibleTypes(top.selectionType, ty.typerep, true, false) then [fun] else [];
   fun.controlStmtContext = top.controlStmtContext;
   ty.controlStmtContext = top.controlStmtContext;
+
+  top.globalDefsSG := ty.globalDefsSG ++ fun.globalDefsSG;
+  top.functionScopeDefsSG := ty.functionScopeDefsSG ++ fun.functionScopeDefsSG;
 }
 
 -- GCC stmtExpr
@@ -654,15 +748,21 @@ top::Expr ::= body::Stmt result::Expr
   -- from expressions to the top-level function.
 
   body.env = addEnv(body.functionDefs, openScopeEnv(top.env));
-  -- New SG node, LEX edge to top.envScope, define inhs using body.functionDefs
-  body.envScope = newScopeLex(top.envScope, body.functionDefs);
+  
   
   result.env = addEnv(body.defs, body.env);
-  -- New SG node, LEX edge to body.envScope, define inhs using body.defs
-  result.envScope = newScopeLex(body.envScope, body.defs);
+  
 
   body.controlStmtContext = controlAddLabels(top.controlStmtContext, body.labelDefs);
   result.controlStmtContext = top.controlStmtContext;
+
+  body.envScope = newScopeLex(top.envScope, body.functionScopeDefsSG); -- ?
+  result.envScope = newScopeLex(body.envScope, body.defsSG);
+
+  top.defsSG := []; -- ?
+  top.bindDefsSG := []; -- ?
+  top.globalDefsSG := body.globalDefsSG ++ result.globalDefsSG;
+  top.functionScopeDefsSG := body.functionScopeDefsSG ++ result.functionScopeDefsSG;
 }
 
 -- Utility for use by overloading and extensions
@@ -694,6 +794,11 @@ top::Expr ::= s::String
   top.pp = ppConcat([ text("/* "), text(s), text(" */") ]);
   top.typerep = errorType();
   top.isSimple = true;
+
+  top.defsSG := [];
+  top.bindDefsSG := [];
+  top.globalDefsSG := [];
+  top.functionScopeDefsSG := [];
 }
 
 {- from clang:

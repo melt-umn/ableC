@@ -1,11 +1,14 @@
 grammar edu:umn:cs:melt:ableC:abstractsyntax:host;
 
 tracked nonterminal Stmt with pp, host, errors, globalDecls, functionDecls, defs, env, envScope,
-  functionDefs, freeVariables, controlStmtContext, labelDefs;
+  functionDefs, freeVariables, controlStmtContext, labelDefs,
+  defsSG, globalDefsSG, functionScopeDefsSG;
 flowtype Stmt = decorate {env, envScope, controlStmtContext};
 
 propagate controlStmtContext on Stmt excluding whileStmt, doStmt, forStmt, forDeclStmt, switchStmt,
   injectGlobalDeclsStmt, whileStmt, doStmt, forStmt, forDeclStmt, switchStmt;
+
+synthesized attribute outScope::Decorated SGNode occurs on Stmt;
 
 abstract production nullStmt
 top::Stmt ::=
@@ -13,6 +16,11 @@ top::Stmt ::=
   propagate env, envScope, host, errors, globalDecls, functionDecls, defs, freeVariables,
     functionDefs, labelDefs;
   top.pp = semi();
+
+  top.defsSG := [];
+  top.globalDefsSG := [];
+  top.functionScopeDefsSG := [];
+  top.outScope = top.envScope;
 }
 
 abstract production seqStmt
@@ -26,10 +34,15 @@ top::Stmt ::= h::Stmt  t::Stmt
     removeDefsFromNames(h.defs, t.freeVariables);
 
   h.env = top.env;
-  h.envScope = top.envScope;
   t.env = addEnv(h.defs, top.env);
-  -- New SG node, LEX edge to top.envScope, define inhs using h.defs
-  t.envScope = newScopeLex(top.envScope, h.defs);
+
+  h.envScope = top.envScope;
+  t.envScope = newScopeLex(h.outScope, h.defsSG);
+
+  top.defsSG := [];
+  top.globalDefsSG := h.globalDefsSG ++ t.globalDefsSG;
+  top.functionScopeDefsSG := h.functionScopeDefsSG ++ t.functionScopeDefsSG;
+  top.outScope = newScopeLex(t.outScope, t.defsSG);
 }
 
 abstract production compoundStmt
@@ -41,8 +54,13 @@ top::Stmt ::= s::Stmt
   top.defs := globalDeclsDefs(s.globalDecls) ++ functionDeclsDefs(s.functionDecls); -- compound prevents defs from bubbling up
 
   s.env = openScopeEnv(top.env);
-  -- New SG node, LEX edge to top.envScope
-  s.envScope = newScopeLex(top.envScope, []);
+  
+  s.envScope = top.envScope;
+
+  top.defsSG := [];
+  top.globalDefsSG := s.globalDefsSG;
+  top.functionScopeDefsSG := s.functionScopeDefsSG;
+  top.outScope = s.outScope;
 }
 
 -- ditto warnExternalDecl, if warning or empty, then this pretends it doesn't exist.
@@ -54,6 +72,11 @@ top::Stmt ::= msg::[Message]
     labelDefs;
   top.pp = text(s"/*${messagesToStringNoOriginsCheck(msg)}*/");
   top.errors := msg;
+
+  top.defsSG := [];
+  top.globalDefsSG := [];
+  top.functionScopeDefsSG := [];
+  top.outScope = top.envScope;
 }
 
 abstract production declStmt
@@ -63,6 +86,11 @@ top::Stmt ::= d::Decl
     functionDefs, labelDefs;
   top.pp = d.pp;
   d.isTopLevel = false;
+
+  top.defsSG := d.defsSG;
+  top.globalDefsSG := d.globalDefsSG;
+  top.functionScopeDefsSG := d.functionScopeDefsSG;
+  top.outScope = top.envScope;
 }
 
 abstract production exprStmt
@@ -71,6 +99,11 @@ top::Stmt ::= d::Expr
   propagate env, envScope, host, errors, globalDecls, functionDecls, defs, freeVariables,
     functionDefs, labelDefs;
   top.pp = cat( d.pp, semi() );
+
+  top.defsSG := []; -- ?
+  top.globalDefsSG := d.globalDefsSG;
+  top.functionScopeDefsSG := d.functionScopeDefsSG;
+  top.outScope = top.envScope;
 }
 
 abstract production ifStmt
@@ -93,19 +126,21 @@ top::Stmt ::= c::Expr  t::Stmt  e::Stmt
     removeDefsFromNames(c.defs, e.freeVariables);
 
   c.env = openScopeEnv(top.env);
-  -- New SG node, LEX edge to top.envScope
-  c.envScope = newScopeLex(top.envScope, []);
   t.env = addEnv(c.defs, c.env);
-  -- New SG node, LEX edge to c.envScope, define inhs using c.defs
-  t.envScope = newScopeLex(c.envScope, c.defs);
   e.env = addEnv(globalDeclsDefs(t.globalDecls) ++ functionDeclsDefs(t.functionDecls), t.env);
-  -- New SG node, LEX edge to t.envScope, define inhs using globalDeclsDefs(t.globalDecls) ++ functionDeclsDefs(t.functionDecls)
-  -- or define edges as []?
-  e.envScope = newScopeLex(t.envScope, []);
-
+  
   top.errors <-
     if c.typerep.defaultFunctionArrayLvalueConversion.isScalarType then []
     else [errFromOrigin(c, "If condition must be scalar type, instead it is " ++ show(80, c.typerep))];
+
+  c.envScope = top.envScope;
+  t.envScope = newScopeLex(c.envScope, c.defsSG);
+  e.envScope = t.envScope;
+
+  top.defsSG := [];
+  top.globalDefsSG := c.globalDefsSG ++ t.globalDefsSG ++ e.globalDefsSG;
+  top.functionScopeDefsSG := c.functionScopeDefsSG ++ t.functionScopeDefsSG ++ e.functionScopeDefsSG;
+  top.outScope = top.envScope;
 }
 
 abstract production ifStmtNoElse
@@ -138,11 +173,7 @@ top::Stmt ::= e::Expr  b::Stmt
     removeDefsFromNames(e.defs, b.freeVariables);
 
   e.env = openScopeEnv(top.env);
-  -- New SG node, LEX edge to top.envScope
-  e.envScope = newScopeLex(top.envScope, []);
   b.env = addEnv(e.defs, e.env);
-  -- New SG node, LEX edge to e.envScope, define inhs using e.defs
-  b.envScope = newScopeLex(e.envScope, e.defs);
   
   e.controlStmtContext = top.controlStmtContext;
   
@@ -151,6 +182,14 @@ top::Stmt ::= e::Expr  b::Stmt
     else [errFromOrigin(e, "While condition must be scalar type, instead it is " ++ show(80, e.typerep))];
 
   b.controlStmtContext = controlEnterLoop(top.controlStmtContext);
+
+  e.envScope = top.envScope;
+  b.envScope = newScopeLex(top.envScope, e.defsSG);
+  
+  top.defsSG := [];
+  top.globalDefsSG := e.globalDefsSG ++ b.globalDefsSG;
+  top.functionScopeDefsSG := e.functionScopeDefsSG ++ b.functionScopeDefsSG;
+  top.outScope = top.envScope;
 }
 
 abstract production doStmt
@@ -175,13 +214,8 @@ top::Stmt ::= b::Stmt  e::Expr
     removeDefsFromNames(b.defs, e.freeVariables);
 
   b.env = openScopeEnv(top.env);
-  -- New SG node, LEX edge to top.envScope
-  b.envScope = newScopeLex(top.envScope, []);
 
   e.env = addEnv(globalDeclsDefs(b.globalDecls) ++ functionDeclsDefs(b.functionDecls), b.env);
-  -- New SG node, LEX edge to b.envScope, globalDeclsDefs(b.globalDecls) ++ functionDeclsDefs(b.functionDecls)
-  -- or []?
-  e.envScope = newScopeLex(b.envScope, []);
 
   e.controlStmtContext = top.controlStmtContext;
 
@@ -190,6 +224,14 @@ top::Stmt ::= b::Stmt  e::Expr
     else [errFromOrigin(e, "Do-while condition must be scalar type, instead it is " ++ show(80, e.typerep))];
 
   b.controlStmtContext = controlEnterLoop(top.controlStmtContext);
+
+  b.envScope = top.envScope;
+  e.envScope = top.envScope;
+
+  top.defsSG := [];
+  top.globalDefsSG := b.globalDefsSG ++ e.globalDefsSG;
+  top.functionScopeDefsSG := b.functionScopeDefsSG ++ e.functionScopeDefsSG;
+  top.outScope = top.envScope;
 }
 
 abstract production forStmt
@@ -224,20 +266,12 @@ top::Stmt ::= i::MaybeExpr  c::MaybeExpr  s::MaybeExpr  b::Stmt
     removeDefsFromNames(i.defs ++ c.defs ++ s.defs, b.freeVariables);
 
   i.env = openScopeEnv(top.env);
-  -- New SG node, LEX edge to top.envScope
-  i.envScope = newScopeLex(top.envScope, []);
 
   c.env = addEnv(i.defs, i.env);
-  -- New SG node, LEX edge to i.envScope, define inhs using i.defs
-  c.envScope = newScopeLex(i.envScope, i.defs);
   
   s.env = addEnv(c.defs, c.env);
-  -- New SG node, LEX edge to c.envScope, define inhs using c.defs
-  s.envScope = newScopeLex(c.envScope, c.defs);
   
   b.env = addEnv(s.defs, s.env);
-  -- New SG node, LEX edge to s.envScope, define inhs using s.defs
-  b.envScope = newScopeLex(s.envScope, s.defs);
 
   s.controlStmtContext = top.controlStmtContext;
   i.controlStmtContext = top.controlStmtContext;
@@ -249,6 +283,16 @@ top::Stmt ::= i::MaybeExpr  c::MaybeExpr  s::MaybeExpr  b::Stmt
     else [errFromOrigin(c, "For condition must be scalar type, instead it is " ++ show(80, ^cty))];
 
   b.controlStmtContext = controlEnterLoop(top.controlStmtContext);
+
+  i.envScope = top.envScope;
+  c.envScope = newScopeLex(top.envScope, i.defsSG);
+  s.envScope = c.envScope;
+  b.envScope = c.envScope;
+
+  top.defsSG := [];
+  top.globalDefsSG := i.globalDefsSG ++ c.globalDefsSG ++ s.globalDefsSG ++ b.globalDefsSG;
+  top.functionScopeDefsSG := i.functionScopeDefsSG ++ c.functionScopeDefsSG ++ s.functionScopeDefsSG ++ b.functionScopeDefsSG;
+  top.outScope = top.envScope;
 }
 
 abstract production forDeclStmt
@@ -282,20 +326,12 @@ top::Stmt ::= i::Decl  c::MaybeExpr  s::MaybeExpr  b::Stmt
     removeDefsFromNames(i.defs ++ c.defs ++ s.defs, b.freeVariables);
 
   i.env = openScopeEnv(top.env);
-  -- New SG node, LEX edge to top.env
-  i.envScope = newScopeLex(top.envScope, []);
   
   c.env = addEnv(i.defs, i.env);
-  -- New SG node, LEX edge to i.envScope, define inhs using i.defs
-  c.envScope = newScopeLex(i.envScope, i.defs);
   
   s.env = addEnv(c.defs, c.env);
-  -- New SG node, LEX edge to c.envScope, define inhs using c.defs
-  s.envScope = newScopeLex(c.envScope, c.defs);
   
   b.env = addEnv(s.defs, s.env);
-  -- New SG node, LEX edge to s.envScope, define inhs using s.defs
-  b.envScope = newScopeLex(s.envScope, s.defs);
 
   i.isTopLevel = false;
 
@@ -309,12 +345,22 @@ top::Stmt ::= i::Decl  c::MaybeExpr  s::MaybeExpr  b::Stmt
     else [errFromOrigin(c, "For condition must be scalar type, instead it is " ++ show(80, ^cty))];
 
   b.controlStmtContext = controlEnterLoop(top.controlStmtContext);
+
+  i.envScope = top.envScope;
+  c.envScope = newScopeLex(top.envScope, i.defsSG);
+  s.envScope = c.envScope;
+  b.envScope = c.envScope;
+
+  top.defsSG := [];
+  top.globalDefsSG := c.globalDefsSG ++ s.globalDefsSG ++ b.globalDefsSG;
+  top.functionScopeDefsSG := c.functionScopeDefsSG ++ s.functionScopeDefsSG ++ b.functionScopeDefsSG;
+  top.outScope = top.envScope;
 }
 
 abstract production returnStmt
 top::Stmt ::= e::MaybeExpr {- -} -- TODO: Add location to signature
 {
-  propagate env, envScope, host;
+  propagate env, host;
   top.pp = ppConcat([text("return"), space(), e.pp, semi()]);
   top.errors := case top.controlStmtContext.returnType, e.maybeTyperep of
                   nothing(), nothing() -> []
@@ -333,6 +379,13 @@ top::Stmt ::= e::MaybeExpr {- -} -- TODO: Add location to signature
   top.functionDefs := [];
   top.labelDefs := [];
   -- TODO: this needs to follow the same rules as assignment. We should try to factor that out.
+
+  e.envScope = top.envScope;
+
+  top.defsSG := [];
+  top.globalDefsSG := e.globalDefsSG;
+  top.functionScopeDefsSG := e.functionScopeDefsSG;
+  top.outScope = top.envScope;
 }
 
 abstract production switchStmt
@@ -356,12 +409,8 @@ top::Stmt ::= e::Expr  b::Stmt
     removeDefsFromNames(e.defs, b.freeVariables);
 
   e.env = openScopeEnv(top.env);
-  -- New SG node, LEX edge to top.envScope
-  e.envScope = newScopeLex(top.envScope, []);
   
   b.env = addEnv(e.defs, e.env);
-  -- New SG node, LEX edge to e.envScope, define inhs using e.defs
-  b.envScope = newScopeLex(e.envScope, e.defs);
 
   e.controlStmtContext = top.controlStmtContext;
 
@@ -370,12 +419,20 @@ top::Stmt ::= e::Expr  b::Stmt
     else [errFromOrigin(e, "Switch expression must have integer type, instead it is " ++ show(80, e.typerep))];
 
   b.controlStmtContext = controlEnterSwitch(top.controlStmtContext);
+
+  e.envScope = top.envScope;
+  b.envScope = newScopeLex(e.envScope, e.defsSG);
+
+  top.defsSG := [];
+  top.globalDefsSG := e.globalDefsSG ++ b.globalDefsSG;
+  top.functionScopeDefsSG := e.functionScopeDefsSG ++ b.functionScopeDefsSG;
+  top.outScope = top.envScope;
 }
 
 abstract production gotoStmt
 top::Stmt ::= l::Name
 {
-  propagate env, envScope, host;
+  propagate env, host;
   top.pp = ppConcat([ text("goto"), space(), l.pp, semi() ]);
   top.errors := [];
   top.globalDecls := [];
@@ -386,6 +443,13 @@ top::Stmt ::= l::Name
   top.labelDefs := [];
 
   top.errors <- l.labelLookupCheck;
+
+  l.envScope = top.envScope;
+
+  top.defsSG := [];
+  top.globalDefsSG := [];
+  top.functionScopeDefsSG := [];
+  top.outScope = top.envScope;
 }
 
 abstract production continueStmt
@@ -401,6 +465,11 @@ top::Stmt ::=
   top.freeVariables := [];
   top.functionDefs := [];
   top.labelDefs := [];
+
+  top.defsSG := [];
+  top.globalDefsSG := [];
+  top.functionScopeDefsSG := [];
+  top.outScope = top.envScope;
 }
 
 abstract production breakStmt
@@ -416,12 +485,17 @@ top::Stmt ::=
   top.freeVariables := [];
   top.functionDefs := [];
   top.labelDefs := [];
+
+  top.defsSG := [];
+  top.globalDefsSG := [];
+  top.functionScopeDefsSG := [];
+  top.outScope = top.envScope;
 }
 
 abstract production labelStmt
 top::Stmt ::= l::Name  s::Stmt
 {
-  propagate env, envScope, host;
+  propagate env, host;
   top.pp = ppConcat([ l.pp, text(":"), space(), s.pp]);
   top.errors := s.errors;
   top.globalDecls := s.globalDecls;
@@ -433,6 +507,14 @@ top::Stmt ::= l::Name  s::Stmt
 
   top.errors <- l.labelRedeclarationCheck;
   top.labelDefs <- [(l.name, labelItem())];
+
+  l.envScope = top.envScope;
+  s.envScope = top.envScope;
+
+  top.defsSG := s.defsSG; -- ?
+  top.globalDefsSG := s.globalDefsSG;
+  top.functionScopeDefsSG := s.functionScopeDefsSG;
+  top.outScope = s.outScope;
 }
 
 abstract production caseLabelStmt
@@ -451,16 +533,21 @@ top::Stmt ::= v::Expr  s::Stmt
   top.labelDefs := s.labelDefs;
 
   v.env = top.env;
-  v.envScope = top.envScope;
   s.env = addEnv(v.defs, v.env);
-  -- New SG node, LEX edge to v.envScope, define inhs using v.defs
-  s.envScope = newScopeLex(v.envScope, v.defs);
+  
+  v.envScope = top.envScope;
+  s.envScope = newScopeLex(v.envScope, v.defsSG);
+
+  top.defsSG := []; -- ?
+  top.globalDefsSG := v.globalDefsSG ++ s.globalDefsSG;
+  top.functionScopeDefsSG := v.functionScopeDefsSG ++ s.functionScopeDefsSG;
+  top.outScope = top.envScope;
 }
 
 abstract production defaultLabelStmt
 top::Stmt ::= s::Stmt
 {
-  propagate env, envScope, host;
+  propagate env, host;
   top.pp = ppConcat([ text("default"), text(":"), nestlines(2,s.pp)]);
   top.errors := s.errors;
   top.globalDecls := s.globalDecls;
@@ -469,13 +556,20 @@ top::Stmt ::= s::Stmt
   top.freeVariables := s.freeVariables;
   top.functionDefs := s.functionDefs; -- ??
   top.labelDefs := s.labelDefs;
+
+  s.envScope = top.envScope;
+
+  top.defsSG := []; -- ?
+  top.globalDefsSG := s.globalDefsSG;
+  top.functionScopeDefsSG := s.functionScopeDefsSG;
+  top.outScope = top.envScope;
 }
 
 -- GCC extension:
 abstract production functionDeclStmt
 top::Stmt ::= d::FunctionDecl
 {
-  propagate env, envScope;
+  propagate env;
   top.host = declStmt(d.host);
   top.pp = d.pp;
   top.errors := d.errors;
@@ -485,6 +579,13 @@ top::Stmt ::= d::FunctionDecl
   top.freeVariables := d.freeVariables;
   top.functionDefs := [];
   top.labelDefs := [];
+
+  d.envScope = top.envScope;
+
+  top.defsSG := d.defsSG;
+  top.functionScopeDefsSG := [];
+  top.globalDefsSG := d.globalDefsSG;
+  top.outScope = top.envScope; -- ?
 }
 
 -- GCC extension:
@@ -500,6 +601,11 @@ top::Stmt ::= l::Expr  u::Expr  s::Stmt
   top.freeVariables := l.freeVariables ++ u.freeVariables ++ s.freeVariables;
   top.functionDefs := s.functionDefs;
   top.labelDefs := s.labelDefs;
+
+  top.defsSG := [];
+  top.globalDefsSG := l.globalDefsSG ++ u.globalDefsSG ++ s.globalDefsSG;
+  top.functionScopeDefsSG := l.functionScopeDefsSG ++ u.functionScopeDefsSG ++ s.functionScopeDefsSG;
+  top.outScope = top.envScope;
 }
 
 abstract production asmStmt
@@ -514,6 +620,11 @@ top::Stmt ::= asm::AsmStatement
   top.freeVariables := asm.freeVariables;
   top.functionDefs := [];
   top.labelDefs := [];
+
+  top.defsSG := [];
+  top.globalDefsSG := [];
+  top.functionScopeDefsSG := [];
+  top.outScope = top.envScope;
 }
 
 {-

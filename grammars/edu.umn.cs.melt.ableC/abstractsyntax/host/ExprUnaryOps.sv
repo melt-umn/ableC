@@ -21,6 +21,11 @@ top::Expr ::= @e::Expr
     if !e.isLValue
     then [errFromOrigin(e, "lvalue required as unary operand for ++")]
     else [];
+
+  top.defsSG := e.defsSG;
+  top.bindDefsSG := e.bindDefsSG;
+  top.globalDefsSG := e.globalDefsSG;
+  top.functionScopeDefsSG := e.functionScopeDefsSG;
 }
 
 abstract production preDecExpr
@@ -44,6 +49,11 @@ top::Expr ::= @e::Expr
     if !e.isLValue
     then [errFromOrigin(e, "lvalue required as unary operand for --")]
     else [];
+
+  top.defsSG := e.defsSG;
+  top.bindDefsSG := e.bindDefsSG;
+  top.globalDefsSG := e.globalDefsSG;
+  top.functionScopeDefsSG := e.functionScopeDefsSG;
 }
 
 abstract production postIncExpr
@@ -67,6 +77,11 @@ top::Expr ::= @e::Expr
     if !e.isLValue
     then [errFromOrigin(e, "lvalue required as unary operand for ++")]
     else [];
+
+  top.defsSG := e.defsSG;
+  top.bindDefsSG := e.bindDefsSG;
+  top.globalDefsSG := e.globalDefsSG;
+  top.functionScopeDefsSG := e.functionScopeDefsSG;
 }
 
 abstract production postDecExpr
@@ -90,6 +105,11 @@ top::Expr ::= @e::Expr
     if !e.isLValue
     then [errFromOrigin(e, "lvalue required as unary operand for --")]
     else [];
+
+  top.defsSG := e.defsSG;
+  top.bindDefsSG := e.bindDefsSG;
+  top.globalDefsSG := e.globalDefsSG;
+  top.functionScopeDefsSG := e.functionScopeDefsSG;
 }
 
 abstract production addressOfExpr
@@ -122,6 +142,11 @@ top::Expr ::= @e::Expr
     if !e.isLValue
     then [errFromOrigin(e, "lvalue required as unary operand for &")]
     else [];
+
+  top.defsSG := e.defsSG;
+  top.bindDefsSG := e.bindDefsSG;
+  top.globalDefsSG := e.globalDefsSG;
+  top.functionScopeDefsSG := e.functionScopeDefsSG;
 }
 
 abstract production dereferenceExpr
@@ -155,6 +180,11 @@ top::Expr ::= @e::Expr
     | _ -> [errFromOrigin(top, "invalid type argument of unary ‘*’ (have ‘" ++
                                show(80, e.typerep) ++ "’)")]
     end;
+
+  top.defsSG := e.defsSG;
+  top.bindDefsSG := e.bindDefsSG;
+  top.globalDefsSG := e.globalDefsSG;
+  top.functionScopeDefsSG := e.functionScopeDefsSG;
 }
 
 -- Non-overloaded version, used in overloading resolution for l-values
@@ -182,6 +212,11 @@ top::Expr ::= @e::Expr
   top.host = positiveExpr(e.host);
   top.typerep = e.typerep.defaultLvalueConversion.integerPromotions;
   top.integerConstantValue = e.integerConstantValue;
+
+  top.defsSG := e.defsSG;
+  top.bindDefsSG := e.bindDefsSG;
+  top.globalDefsSG := e.globalDefsSG;
+  top.functionScopeDefsSG := e.functionScopeDefsSG;
 }
 
 abstract production negativeExpr
@@ -201,6 +236,11 @@ top::Expr ::= @e::Expr
   top.host = negativeExpr(e.host);
   top.typerep = e.typerep.defaultLvalueConversion.integerPromotions;
   top.integerConstantValue = -e.integerConstantValue;
+
+  top.defsSG := e.defsSG;
+  top.bindDefsSG := e.bindDefsSG;
+  top.globalDefsSG := e.globalDefsSG;
+  top.functionScopeDefsSG := e.functionScopeDefsSG;
 }
 
 abstract production bitNegateExpr
@@ -220,6 +260,11 @@ top::Expr ::= @e::Expr
   top.host = bitNegateExpr(e.host);
   top.typerep = e.typerep.defaultLvalueConversion.integerPromotions;
   top.integerConstantValue = nothing(); -- TODO
+
+  top.defsSG := e.defsSG;
+  top.bindDefsSG := e.bindDefsSG;
+  top.globalDefsSG := e.globalDefsSG;
+  top.functionScopeDefsSG := e.functionScopeDefsSG;
 }
 
 abstract production notExpr
@@ -239,6 +284,11 @@ top::Expr ::= @e::Expr
   top.host = notExpr(e.host);
   top.typerep = e.typerep.defaultLvalueConversion.integerPromotions;
   top.integerConstantValue = if e.integerConstantValue != 0 then 1 else 0;
+
+  top.defsSG := e.defsSG;
+  top.bindDefsSG := e.bindDefsSG;
+  top.globalDefsSG := e.globalDefsSG;
+  top.functionScopeDefsSG := e.functionScopeDefsSG;
 }
 
 -- GCC extension
@@ -248,6 +298,11 @@ top::Expr ::= e::Expr
   propagate env, envScope, host, errors, globalDecls, functionDecls, defs, freeVariables, controlStmtContext;
   top.pp = parens( cat( text("__real__"), e.pp ) );
   top.typerep = e.typerep.defaultLvalueConversion.integerPromotions;
+
+  top.defsSG := e.defsSG;
+  top.bindDefsSG := e.bindDefsSG;
+  top.globalDefsSG := e.globalDefsSG;
+  top.functionScopeDefsSG := e.functionScopeDefsSG;
 }
 -- GCC extension
 abstract production imagExpr
@@ -256,6 +311,11 @@ top::Expr ::= e::Expr
   propagate env, envScope, host, errors, globalDecls, functionDecls, defs, freeVariables, controlStmtContext;
   top.pp = parens( cat( text("__imag__"), e.pp ) );
   top.typerep = e.typerep.defaultLvalueConversion.integerPromotions;
+
+  top.defsSG := e.defsSG;
+  top.bindDefsSG := e.bindDefsSG;
+  top.globalDefsSG := e.globalDefsSG;
+  top.functionScopeDefsSG := e.functionScopeDefsSG;
 }
 
 abstract production sizeofExpr
@@ -264,6 +324,11 @@ top::Expr ::= e::ExprOrTypeName
   propagate env, envScope, host, errors, globalDecls, functionDecls, defs, freeVariables, controlStmtContext;
   top.pp = parens( ppConcat([text("sizeof"), parens(e.pp)]) );
   top.typerep = builtinType(nilQualifier(), signedType(intType())); -- TODO result type
+
+  top.defsSG := e.defsSG;
+  top.bindDefsSG := e.bindDefsSG;
+  top.globalDefsSG := e.globalDefsSG;
+  top.functionScopeDefsSG := e.functionScopeDefsSG;
 }
 -- C11
 abstract production alignofExpr
@@ -272,5 +337,10 @@ top::Expr ::= e::ExprOrTypeName
   propagate env, envScope, host, errors, globalDecls, functionDecls, defs, freeVariables, controlStmtContext;
   top.pp = parens( ppConcat([text("_Alignof"), parens(e.pp)]) );
   top.typerep = builtinType(nilQualifier(), signedType(intType())); -- TODO result type
+
+  top.defsSG := e.defsSG;
+  top.bindDefsSG := e.bindDefsSG;
+  top.globalDefsSG := e.globalDefsSG;
+  top.functionScopeDefsSG := e.functionScopeDefsSG;
 }
 

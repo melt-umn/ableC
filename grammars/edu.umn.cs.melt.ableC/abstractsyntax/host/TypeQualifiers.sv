@@ -138,7 +138,8 @@ top::Qualifier ::=
  -      Alignment specifiers (_Alignas)
  -}
 tracked nonterminal SpecialSpecifier with pp, host, env, envScope, errors, globalDecls,
-  functionDecls, defs, controlStmtContext;
+  functionDecls, defs, controlStmtContext,
+  defsSG, globalDefsSG, functionScopeDefsSG;
 flowtype SpecialSpecifier = decorate {env, envScope, controlStmtContext};
 
 propagate env, envScope, host, errors, globalDecls, functionDecls, defs, controlStmtContext on SpecialSpecifier;
@@ -147,6 +148,10 @@ abstract production inlineQualifier
 top::SpecialSpecifier ::=
 {
   top.pp = text("inline");
+
+  top.defsSG := [];
+  top.globalDefsSG := [];
+  top.functionScopeDefsSG := [];
 }
 
 -- C11
@@ -154,6 +159,10 @@ abstract production noreturnQualifier
 top::SpecialSpecifier ::=
 {
   top.pp = text("_Noreturn");
+
+  top.defsSG := [];
+  top.globalDefsSG := [];
+  top.functionScopeDefsSG := [];
 }
 
 -- C11
@@ -161,10 +170,15 @@ abstract production alignasSpecifier
 top::SpecialSpecifier ::= e::Expr
 {
   top.pp = ppConcat([text("_Alignas"), parens(e.pp)]);
+
+  top.defsSG := e.defsSG;
+  top.globalDefsSG := e.globalDefsSG;
+  top.functionScopeDefsSG := e.functionScopeDefsSG;
 }
 
 tracked nonterminal SpecialSpecifiers with pps, host, env, envScope, errors,
-  globalDecls, functionDecls, defs, controlStmtContext;
+  globalDecls, functionDecls, defs, controlStmtContext,
+  defsSG, globalDefsSG, functionScopeDefsSG;
 flowtype SpecialSpecifiers = decorate {env, envScope, controlStmtContext};
 
 propagate env, envScope, host, errors, globalDecls, functionDecls, defs, controlStmtContext on SpecialSpecifiers;
@@ -173,12 +187,20 @@ abstract production consSpecialSpecifier
 top::SpecialSpecifiers ::= h::SpecialSpecifier t::SpecialSpecifiers
 {
   top.pps = h.pp :: t.pps;
+
+  top.defsSG := h.defsSG ++ t.defsSG;
+  top.globalDefsSG := h.globalDefsSG ++ t.globalDefsSG;
+  top.functionScopeDefsSG := h.functionScopeDefsSG ++ t.functionScopeDefsSG;
 }
 
 abstract production nilSpecialSpecifier
 top::SpecialSpecifiers ::=
 {
   top.pps = [];
+
+  top.defsSG := [];
+  top.globalDefsSG := [];
+  top.functionScopeDefsSG := [];
 }
 
 

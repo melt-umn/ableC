@@ -5,10 +5,11 @@ grammar edu:umn:cs:melt:ableC:abstractsyntax:host;
 -- Declaration is rooted in External, but also in stmts. Either a variableDecl or a typedefDecl.
 -- ParameterDecl should probably be something special, distinct from variableDecl.
 
-tracked nonterminal GlobalDecls with pps, host, errors, env, defs, envScope, freeVariables, controlStmtContext;
+tracked nonterminal GlobalDecls with pps, host, errors, env, defs, globalDecls, 
+  envScope, freeVariables, controlStmtContext, globalDefsSG, defsSG;
 flowtype GlobalDecls = decorate {env, envScope, controlStmtContext};
 
-propagate errors, controlStmtContext, defs on GlobalDecls;
+propagate errors, controlStmtContext, defs, globalDecls on GlobalDecls;
 
 {-- Mirrors Decls, used for lifting mechanism to insert new Decls at top level -}
 abstract production consGlobalDecl
@@ -26,12 +27,14 @@ top::GlobalDecls ::= h::Decl  t::GlobalDecls
 
   h.isTopLevel = true;
 
-  -- Decls#1
   h.env = top.env;
-  h.envScope = top.envScope;
   t.env = addEnv(h.defs, h.env);
-  -- New SG node, LEX edge to h.envScope, define inhs using h.defs
-  t.envScope = newScopeLex(h.envScope, h.defs);
+
+  h.envScope = top.envScope;
+  t.envScope = newScopeLex(top.envScope, h.defsSG);
+
+  top.defsSG := t.defsSG;
+  top.globalDefsSG := h.globalDefsSG ++ t.globalDefsSG;
 }
 
 abstract production nilGlobalDecl
@@ -39,11 +42,14 @@ top::GlobalDecls ::=
 {
   propagate host, freeVariables;
   top.pps = [];
+
+  top.defsSG := [];
+  top.globalDefsSG := [];
 }
 
 tracked nonterminal Decls with pps, host, isEmpty, errors, globalDecls, functionDecls, unfoldedGlobalDecls,
   unfoldedFunctionDecls, defs, env, envScope, isTopLevel, freeVariables,
-  controlStmtContext;
+  controlStmtContext, defsSG, globalDefsSG, functionScopeDefsSG;
 flowtype Decls = decorate {env, envScope, isTopLevel, controlStmtContext};
 
 inherited attribute isTopLevel :: Boolean;
@@ -62,10 +68,14 @@ top::Decls ::= h::Decl  t::Decls
     removeDefsFromNames(h.defs, t.freeVariables);
 
   h.env = top.env;
-  h.envScope = top.envScope;
   t.env = addEnv(h.defs, h.env);
-  -- New SG node, LEX edge to h.envScope, define inhs using h.defs
-  t.envScope = newScopeLex(h.envScope, h.defs);
+
+  h.envScope = top.envScope;
+  t.envScope = newScopeLex(h.envScope, h.defsSG);
+
+  top.defsSG := []; -- ?
+  top.globalDefsSG := h.globalDefsSG ++ t.globalDefsSG;
+  top.functionScopeDefsSG := h.functionScopeDefsSG ++ t.functionScopeDefsSG;
 }
 
 abstract production nilDecl
@@ -75,6 +85,10 @@ top::Decls ::=
   top.pps = [];
   top.unfoldedGlobalDecls = [];
   top.unfoldedFunctionDecls = [];
+
+  top.defsSG := [];
+  top.globalDefsSG := [];
+  top.functionScopeDefsSG := [];
 }
 
 production appendDecls
@@ -86,7 +100,8 @@ Decls ::= d1::Decls d2::Decls
 
 
 tracked nonterminal Decl with pp, host, isEmpty, errors, globalDecls, functionDecls, unfoldedGlobalDecls,
-  unfoldedFunctionDecls, defs, env, envScope, isTopLevel, freeVariables, controlStmtContext;
+  unfoldedFunctionDecls, defs, env, envScope, isTopLevel, freeVariables, controlStmtContext,
+  defsSG, globalDefsSG, functionScopeDefsSG;
 flowtype Decl = decorate {env, envScope, isTopLevel, controlStmtContext};
 
 propagate isTopLevel, controlStmtContext on Decl excluding injectFunctionDeclsDecl, injectGlobalDeclsDecl;
@@ -106,10 +121,15 @@ top::Decl ::=
 abstract production decls
 top::Decl ::= d::Decls
 {
-  propagate env, envScope, host, isEmpty, errors, globalDecls, functionDecls, defs, freeVariables;
+  propagate env, host, isEmpty, errors, globalDecls, functionDecls, defs, freeVariables;
   top.pp = terminate( line(), d.pps );
   top.unfoldedGlobalDecls = d.unfoldedGlobalDecls;
   top.unfoldedFunctionDecls = d.unfoldedFunctionDecls;
+
+  d.envScope = top.envScope;
+  top.defsSG := d.defsSG;
+  top.globalDefsSG := d.globalDefsSG;
+  top.functionScopeDefsSG := d.functionScopeDefsSG;
 }
 
 abstract production defsDecl
@@ -119,6 +139,10 @@ top::Decl ::= d::[Def]
   -- host defined in Deferred.sv
   top.pp = ppConcat([pp"/* defsDecl", showEnv(addEnv(d, emptyEnv())), pp"*/"]);
   top.defs := d;
+
+  top.defsSG := d;
+  top.globalDefsSG := [];
+  top.functionScopeDefsSG := [];
 }
 
 abstract production variableDecls
@@ -133,26 +157,37 @@ top::Decl ::= storage::StorageClasses  attrs::Attributes  ty::BaseTypeExpr  dcls
 
   ty.givenRefId = nothing();
   attrs.env = top.env;
-  attrs.envScope = top.envScope;
   ty.env = top.env;
-  ty.envScope = top.envScope;
   dcls.env = addEnv(ty.defs, ty.env);
-  -- New SG node, LEX edge to ty.envScope, define inhs using ty.defs
-  dcls.envScope = newScopeLex(ty.envScope, ty.defs);
   dcls.baseType = ty.typerep;
   dcls.typeModifierIn = ty.typeModifier;
   dcls.isTypedef = false;
   dcls.givenStorageClasses = ^storage;
   dcls.givenAttributes = ^attrs;
+
+  attrs.envScope = top.envScope;
+  ty.envScope = top.envScope;
+  dcls.envScope = newScopeLex(ty.envScope, ty.defsSG);
+
+  top.defsSG := dcls.defsSG; -- ?
+  top.globalDefsSG := ty.globalDefsSG ++ dcls.globalDefsSG;
+  top.functionScopeDefsSG := ty.functionScopeDefsSG ++ dcls.functionScopeDefsSG;
 }
 
 abstract production typeExprDecl
 top::Decl ::= attrs::Attributes ty::BaseTypeExpr
 {
-  propagate env, envScope, errors, globalDecls, functionDecls, defs, freeVariables;
+  propagate env, errors, globalDecls, functionDecls, defs, freeVariables;
   -- host defined in Deferred.sv
   top.pp = ppConcat( ppAttributes(^attrs) :: [ty.pp, semi()] );
   ty.givenRefId = attrs.maybeRefId;
+
+  attrs.envScope = top.envScope;
+  ty.envScope = top.envScope;
+
+  top.defsSG := ty.defsSG;
+  top.globalDefsSG := ty.globalDefsSG;
+  top.functionScopeDefsSG := ty.functionScopeDefsSG;
 }
 
 abstract production typedefDecls
@@ -164,17 +199,21 @@ top::Decl ::= attrs::Attributes  ty::BaseTypeExpr  dcls::Declarators
 
   ty.givenRefId = attrs.maybeRefId;
   attrs.env = top.env;
-  attrs.envScope = top.envScope;
   ty.env = top.env;
-  ty.envScope = top.envScope;
   dcls.env = addEnv(ty.defs, ty.env);
-  -- New SG node, LEX edge to ty.envScope, define inhs using ty.defs
-  dcls.envScope = newScopeLex(ty.envScope, ty.defs);
   dcls.baseType = ty.typerep;
   dcls.typeModifierIn = ty.typeModifier;
   dcls.isTypedef = true;
   dcls.givenStorageClasses = nilStorageClass();
   dcls.givenAttributes = ^attrs;
+
+  attrs.envScope = top.envScope;
+  ty.envScope = top.envScope;
+  dcls.envScope = newScopeLex(ty.envScope, ty.defsSG);
+
+  top.defsSG := dcls.defsSG;
+  top.globalDefsSG := ty.globalDefsSG ++ dcls.globalDefsSG;
+  top.functionScopeDefsSG := ty.functionScopeDefsSG ++ dcls.functionScopeDefsSG;
 }
 
 {-
@@ -185,17 +224,29 @@ top::Decl ::= attrs::Attributes  ty::BaseTypeExpr  dcls::Declarators
 abstract production typePreDecls
 top::Decl ::= ty::TypeName
 {
-  propagate env, envScope, errors, globalDecls, functionDecls, defs, freeVariables;
+  propagate env, errors, globalDecls, functionDecls, defs, freeVariables;
   top.pp = ppConcat([text("predecl "), ty.pp, semi()]);
   top.host = decls(foldDecl(ty.hostDecls));
+
+  ty.envScope = top.envScope;
+
+  top.defsSG := ty.defsSG;
+  top.globalDefsSG := ty.globalDefsSG;
+  top.functionScopeDefsSG := ty.functionScopeDefsSG;
 }
 
 abstract production functionDeclaration
 top::Decl ::= f::FunctionDecl
 {
-  propagate env, envScope, errors, globalDecls, functionDecls, defs, freeVariables;
+  propagate env, errors, globalDecls, functionDecls, defs, freeVariables;
   top.pp = f.pp;
   -- host defined in Deferred.sv
+
+  f.envScope = top.envScope;
+
+  top.defsSG := f.defsSG;
+  top.globalDefsSG := f.globalDefsSG;
+  top.functionScopeDefsSG := [];
 }
 
 
@@ -215,14 +266,24 @@ top::Decl ::= msg::[Message]
     ppImplode(line(), map(text, map((.output), msg))),
     text("*/")]);
   top.errors := msg;
+
+  top.defsSG := [];
+  top.globalDefsSG := [];
+  top.functionScopeDefsSG := [];
 }
 
 -- C11
 abstract production staticAssertDecl
 top::Decl ::= e::Expr  s::String
 {
-  propagate env, envScope, host, errors, globalDecls, functionDecls, defs, freeVariables;
+  propagate env, host, errors, globalDecls, functionDecls, defs, freeVariables;
   top.pp = ppConcat([text("_Static_assert("), e.pp, text(", "), text(s), text(");")]);
+
+  e.envScope = top.envScope;
+
+  top.defsSG := e.defsSG;
+  top.globalDefsSG := e.globalDefsSG;
+  top.functionScopeDefsSG := e.functionScopeDefsSG;
 }
 
 abstract production fileScopeAsm
@@ -234,6 +295,10 @@ top::Decl ::= s::String
   -- Semantics note: just puts the string into the assembly file being created
   -- by the compiler. Usually a better way to do this now, with attributes,
   -- but used to be the way to put c functions and such in custom sections.
+
+  top.defsSG := [];
+  top.globalDefsSG := [];
+  top.functionScopeDefsSG := [];
 }
 
 -- Useful for extensions
@@ -241,7 +306,7 @@ top::Decl ::= s::String
 abstract production autoDecl
 top::Decl ::= n::Name  e::Expr
 {
-  propagate env, envScope, errors, globalDecls, functionDecls, defs, freeVariables;
+  propagate env, errors, globalDecls, functionDecls, defs, freeVariables;
   top.pp = pp"auto ${n.pp} = ${e.pp};";
   local hostTy::Type = e.typerep.defaultFunctionArrayLvalueConversion.canonicalType.host;
   top.host =
@@ -259,13 +324,20 @@ top::Decl ::= n::Name  e::Expr
 
   top.errors <- n.valueRedeclarationCheckNoCompatible;
   top.defs <- [valueDef(n.name, autoValueItem(e))];
+
+  n.envScope = top.envScope;
+  e.envScope = top.envScope;
+
+  top.defsSG := valueDef(n.name, autoValueItem(e)) :: e.defsSG;
+  top.globalDefsSG := e.globalDefsSG;
+  top.functionScopeDefsSG := e.functionScopeDefsSG;
 }
 
 -- Any declarations needed by the type must have already been lifted!
 abstract production preDecl
 top::Decl ::= ty::Type  n::Name
 {
-  propagate env, envScope, errors, globalDecls, functionDecls, defs, freeVariables;
+  propagate env, errors, globalDecls, functionDecls, defs, freeVariables;
   top.pp = pp"predecl ${ty.lpp} ${n.pp}${ty.rpp};";
   top.host =
     variableDecls(
@@ -282,6 +354,12 @@ top::Decl ::= ty::Type  n::Name
 
   top.errors <- n.valueRedeclarationCheckNoCompatible;
   top.defs <- [valueDef(n.name, preDeclValueItem(^ty))];
+
+  n.envScope = top.envScope;
+
+  top.defsSG := [valueDef(n.name, preDeclValueItem(^ty))];
+  top.globalDefsSG := [];
+  top.functionScopeDefsSG := [];
 }
 
 -- Utilities to bind expressions (and constructs containing them) to fresh names.
@@ -289,18 +367,25 @@ top::Decl ::= ty::Type  n::Name
 abstract production bindExprDecl
 top::Decl ::= n::Name e::Expr
 {
-  propagate env, envScope, errors, globalDecls, functionDecls, defs, freeVariables;
+  propagate env, errors, globalDecls, functionDecls, defs, freeVariables;
   top.pp = pp"bind ${n} = ${e.pp};";
   top.host = e.hostBindDecl;
   top.isEmpty := e.isSimple;
   top.defs <- e.bindDefs;
 
   e.bindName = ^n;
+
+  n.envScope = top.envScope;
+  e.envScope = top.envScope;
+
+  top.defsSG := e.defsSG ++ e.bindDefsSG;
+  top.globalDefsSG := e.globalDefsSG;
+  top.functionScopeDefsSG := e.functionScopeDefsSG;
 }
 abstract production bindExprsDecls
 top::Decl ::= n::Name  es::Exprs
 {
-  propagate env, envScope, errors, globalDecls, functionDecls, defs, freeVariables;
+  propagate env, errors, globalDecls, functionDecls, defs, freeVariables;
   top.pp = pp"bind ${n} = ${ppImplode(pp", ", es.pps)};";
   top.host = decls(es.hostBindDecls);
   top.isEmpty := es.isSimple;
@@ -308,6 +393,13 @@ top::Decl ::= n::Name  es::Exprs
 
   es.bindName = ^n;
   es.argumentPosition = 1;
+
+  n.envScope = top.envScope;
+  es.envScope = top.envScope;
+
+  top.defsSG := es.bindDefsSG ++ es.defsSG;
+  top.globalDefsSG := es.globalDefsSG;
+  top.functionScopeDefsSG := es.functionScopeDefsSG;
 }
 
 monoid attribute hasModifiedTypeExpr::Boolean with false, ||;
@@ -316,7 +408,7 @@ monoid attribute hostDecls::[Decl];
 tracked nonterminal Declarators with pps, host, hostDecls, hasModifiedTypeExpr, errors,
   globalDecls, functionDecls, defs, env, envScope, baseType, typeModifierIn, isTopLevel,
   isTypedef, givenStorageClasses, givenAttributes, freeVariables,
-  controlStmtContext;
+  controlStmtContext, defsSG, globalDefsSG, functionScopeDefsSG;
 flowtype Declarators = decorate {env, envScope, baseType, typeModifierIn,
   givenStorageClasses, givenAttributes, isTopLevel, isTypedef,
   controlStmtContext},
@@ -336,10 +428,15 @@ top::Declarators ::= h::Declarator  t::Declarators
     removeDefsFromNames(h.defs, t.freeVariables);
 
   h.env = top.env;
-  h.envScope = top.envScope;
+  
   t.env = addEnv(h.defs, h.env);
-  -- New SG node, LEX edge to h.envScope, define inhs using h.defs
-  t.envScope = newScopeLex(h.envScope, h.defs);
+  
+  h.envScope = top.envScope;
+  t.envScope = newScopeLex(h.envScope, h.defsSG);
+
+  top.defsSG := t.defsSG;
+  top.globalDefsSG := h.globalDefsSG ++ t.globalDefsSG;
+  top.functionScopeDefsSG := h.globalDefsSG ++ t.globalDefsSG;
 }
 abstract production nilDeclarator
 top::Declarators ::=
@@ -347,6 +444,10 @@ top::Declarators ::=
   top.pps = [];
   top.hostDecls := [];
   top.freeVariables := [];
+
+  top.defsSG := [];
+  top.globalDefsSG := [];
+  top.functionScopeDefsSG := [];
 }
 
 synthesized attribute hostDecl::Decl;
@@ -354,7 +455,8 @@ synthesized attribute hostDecl::Decl;
 tracked nonterminal Declarator with pps, host, hostDecl, hasModifiedTypeExpr, errors,
   globalDecls, functionDecls, defs, env, envScope, baseType, typeModifierIn, typerep,
   isTopLevel, isTypedef, givenStorageClasses, givenAttributes,
-  freeVariables, controlStmtContext;
+  freeVariables, controlStmtContext,
+  defsSG, globalDefsSG, functionScopeDefsSG;
 flowtype Declarator = decorate {env, envScope, baseType, typeModifierIn,
   givenStorageClasses, givenAttributes, isTopLevel, isTypedef,
   controlStmtContext},
@@ -399,6 +501,8 @@ top::Declarator ::= name::Name  ty::TypeModifierExpr  attrs::Attributes  initial
 
   initializer.expectedType = ty.typerep;
 
+  -- luke note: what's happening here? why are the globalDeclDefs contributed to defs instead of just to globalDecls?
+  -- removing the append of globalDeclsDefs(ty.globalDecls) ++ functionDeclsDefs(ty.functionDecls) did not change test result
   top.defs <-
     [valueDef(name.name, declaratorValueItem(top))] ++
     globalDeclsDefs(ty.globalDecls) ++
@@ -409,14 +513,9 @@ top::Declarator ::= name::Name  ty::TypeModifierExpr  attrs::Attributes  initial
     else typerepWithAllExtnQuals;
 
   name.env = top.env;
-  name.envScope = top.envScope;
   ty.env = top.env;
-  ty.envScope =  top.envScope;
   attrs.env = addEnv(ty.defs, ty.env);
-  -- New SG node, LEX edge to ty.envScope, define inhs using ty.defs
-  attrs.envScope = newScopeLex(ty.envScope, ty.defs);
   initializer.env = attrs.env;
-  initializer.envScope = attrs.envScope;
 
   top.errors <-
     if top.isTopLevel then
@@ -452,6 +551,15 @@ top::Declarator ::= name::Name  ty::TypeModifierExpr  attrs::Attributes  initial
     if top.isTopLevel
 		then name.valueMergeRedeclExtnQualifiers(animatedTyperep)
 		else animatedTyperep;
+
+  name.envScope = top.envScope;
+  ty.envScope = top.envScope;
+  attrs.envScope = newScopeLex(ty.envScope, ty.defsSG);
+  initializer.envScope = attrs.envScope;
+
+  top.defsSG := valueDef(name.name, declaratorValueItem(top)) :: initializer.defsSG; -- ?
+  top.globalDefsSG := ty.globalDefsSG ++ initializer.globalDefsSG;
+  top.functionScopeDefsSG := ty.functionScopeDefsSG ++ initializer.functionScopeDefsSG;
 }
 abstract production errorDeclarator
 top::Declarator ::= msg::[Message]
@@ -461,10 +569,15 @@ top::Declarator ::= msg::[Message]
   top.hasModifiedTypeExpr := false;
   top.errors <- msg;
   top.typerep = errorType(); -- TODO fix this? add locaiton maybe?
+
+  top.defsSG := [];
+  top.globalDefsSG := [];
+  top.functionScopeDefsSG := [];
 }
 
 tracked nonterminal FunctionDecl with pp, host<Decl>, errors, globalDecls, defs, env, envScope,
-  typerep, name, freeVariables, controlStmtContext;
+  typerep, name, freeVariables, controlStmtContext,
+  defsSG, globalDefsSG;
 flowtype FunctionDecl = decorate {env, envScope, controlStmtContext},
   name {};
 
@@ -518,9 +631,7 @@ top::FunctionDecl ::= storage::StorageClasses  fnquals::SpecialSpecifiers  bty::
     end;
 
   attrs.env = top.env;
-  attrs.envScope = top.envScope;
   fnquals.env = top.env;
-  fnquals.envScope = top.envScope;
   fnquals.controlStmtContext = top.controlStmtContext;
 
   local parameters :: Decorated Parameters =
@@ -594,21 +705,11 @@ top::FunctionDecl ::= storage::StorageClasses  fnquals::SpecialSpecifiers  bty::
       end,
     breakValid=false, continueValid=false, labels=tm:add(body.labelDefs, tm:empty()));
 
-  -- Decls#2
   name.env = top.env;
-  name.envScope = top.envScope;
   bty.env = top.env;
-  bty.envScope = top.envScope;
   mty.env = addEnv(implicitDefs, openScopeEnv(addEnv(funcDefs, top.env)));
-  -- New SG node, LEX edge to top.envScope, define inhs using implicitDefs
-  -- todo: Synthesize funcDefs up the tree to the previous scope
-  mty.envScope = newScopeLex(top.envScope, implicitDefs);
-  ds.env = addEnv(mty.defs ++ parameters.functionDefs, mty.env);
-  -- New SG node, LEX edge to mty.envScope, define inhs using mty.defs ++ parameters.functionDefs
-  ds.envScope = newScopeLex(mty.envScope, mty.defs ++ parameters.functionDefs);
+  ds.env = addEnv(mty.defs ++ parameters.functionDefs, mty.env);  
   body.env = addEnv(ds.defs ++ body.functionDefs, ds.env);
-  -- New SG node, LEX edge to ds.envScope, define inhs using ds.defs ++ body.functionDefs
-  body.envScope = newScopeLex(ds.envScope, ds.defs ++ body.functionDefs);
 
   ds.isTopLevel = false;
 
@@ -620,6 +721,18 @@ top::FunctionDecl ::= storage::StorageClasses  fnquals::SpecialSpecifiers  bty::
       !compatibleTypes(bty.typerep, builtinType(nilQualifier(), signedType(intType())), false, false)
     then [wrnFromOrigin(name, "Main function should return 'int' not " ++ show(80, bty.typerep))]
     else []; -- TODO: check the rest of the signature.
+
+
+  attrs.envScope = top.envScope;
+  fnquals.envScope = top.envScope;
+  name.envScope = top.envScope;
+  bty.envScope = top.envScope;
+  mty.envScope = newScopeLex(top.envScope, implicitDefs);
+  ds.envScope = newScopeLex(mty.envScope, mty.defsSG ++ parameters.functionDefs);
+  body.envScope = newScopeLex(ds.envScope, ds.defsSG ++ body.functionDefs);
+
+  top.defsSG := funcDefs;
+  top.globalDefsSG := mty.globalDefsSG ++ ds.globalDefsSG ++ body.globalDefsSG ++ fnquals.globalDefsSG;
 }
 
 -- Allows extensions to handle nested functions differently
@@ -645,6 +758,9 @@ top::FunctionDecl ::= msg::[Message]
   top.freeVariables := [];
   top.typerep = errorType();
   top.name = "badFunctionDecl"; -- TODO fix this? add locaiton maybe?
+
+  top.defsSG := [];
+  top.globalDefsSG := [];
 }
 
 synthesized attribute len::Integer;
@@ -652,7 +768,8 @@ inherited attribute position::Integer;
 
 tracked nonterminal Parameters with typereps, pps, count, host, errors, globalDecls,
   functionDecls, hostDecls, defs, functionDefs, env, envScope, position, freeVariables,
-  appendedParameters, appendedParametersRes, controlStmtContext, labelDefs;
+  appendedParameters, appendedParametersRes, controlStmtContext, labelDefs,
+  defsSG, globalDefsSG, functionScopeDefsSG;
 flowtype Parameters = decorate {env, envScope, controlStmtContext, position},
   appendedParametersRes {appendedParameters};
 
@@ -676,12 +793,17 @@ top::Parameters ::= h::ParameterDecl  t::Parameters
   top.appendedParametersRes = consParameters(^h, t.appendedParametersRes);
 
   h.env = top.env;
-  h.envScope = top.envScope;
   t.env = addEnv(h.defs ++ h.functionDefs, top.env);
-  -- New SG node, LEX edge to top.envScope, define inhs using h.defs ++ h.functionDefs
-  t.envScope = newScopeLex(top.envScope, h.defs ++ h.functionDefs);
+  
   h.position = top.position;
   t.position = 1 + top.position;
+
+  h.envScope = top.envScope;
+  t.envScope = newScopeLex(top.envScope, h.defsSG ++ h.functionScopeDefsSG);
+
+  top.defsSG := t.defsSG;
+  top.globalDefsSG := h.globalDefsSG ++ t.globalDefsSG;
+  top.functionScopeDefsSG := h.functionScopeDefsSG ++ t.functionScopeDefsSG;
 }
 
 abstract production nilParameters
@@ -692,6 +814,10 @@ top::Parameters ::=
   top.typereps = [];
   top.freeVariables := [];
   top.appendedParametersRes = top.appendedParameters;
+
+  top.defsSG := [];
+  top.globalDefsSG := [];
+  top.functionScopeDefsSG := [];
 }
 
 function appendParameters
@@ -706,7 +832,8 @@ synthesized attribute paramname :: Maybe<Name>;
 
 tracked nonterminal ParameterDecl with paramname, typerep, pp, host, errors, globalDecls,
   functionDecls, hostDecls, defs, functionDefs, env, envScope, position,
-  freeVariables, controlStmtContext, labelDefs;
+  freeVariables, controlStmtContext, labelDefs,
+  defsSG, globalDefsSG, functionScopeDefsSG;
 flowtype ParameterDecl = decorate {env, envScope, position, controlStmtContext},
   paramname {};
 
@@ -741,19 +868,39 @@ top::ParameterDecl ::= storage::StorageClasses  bty::BaseTypeExpr  mty::TypeModi
   bty.givenRefId = nothing();
 
   attrs.env = top.env;
-  attrs.envScope = top.envScope;
   name.env = top.env;
-  name.envScope = top.envScope;
   bty.env = top.env;
-  bty.envScope = top.envScope;
   mty.env = addEnv(bty.defs, bty.env);
-  -- New SG node, LEX edge to bty.envScope, define inhs using bty.defs
-  mty.envScope = newScopeLex(bty.envScope, bty.defs);
   mty.baseType = bty.typerep;
   mty.typeModifierIn = bty.typeModifier;
 
   top.errors <- name.valueRedeclarationCheckNoCompatible;
   -- TODO: Check for incomplete types when we know this is an actual function definition
+
+  attrs.envScope = top.envScope;
+  name.envScope = top.envScope;
+  bty.envScope = top.envScope;
+  mty.envScope = newScopeLex(bty.envScope, bty.defsSG);
+
+  top.defsSG := []; -- ?
+  top.globalDefsSG := 
+    case mty.modifiedBaseTypeExpr of
+    | just(_) ->
+      -- TODO: Should be lifting decls to the closest scope, not global!
+      globalDeclsDefs(map(
+        \ d::Decl ->
+          decorate d with {env = top.env; envScope = top.envScope; isTopLevel = true;
+            controlStmtContext = top.controlStmtContext;},
+        bty.hostDecls))
+    | nothing() -> []
+    end ++
+    bty.globalDefsSG ++ mty.globalDefsSG;
+  top.functionScopeDefsSG := 
+    case name.maybename of
+    | just(n) -> [valueDef(n.name, parameterValueItem(top))]
+    | _ -> []
+    end ++
+    bty.functionScopeDefsSG ++ mty.functionScopeDefsSG;
 }
 
 -- This is the last item in a struct/union declaration
@@ -769,7 +916,8 @@ monoid attribute fieldNames::[Either<String ExtType>];
 tracked nonterminal StructDecl with pp, host, maybename, errors, globalDecls,
   functionDecls, defs, env, envScope, localDefs, localEnv, tagEnv, isLast, inAnonStructItem,
   givenRefId, refId, hasConstField, fieldNames, freeVariables,
-  controlStmtContext;
+  controlStmtContext,
+  defsSG, globalDefsSG, functionScopeDefsSG;
 flowtype StructDecl = decorate {env, envScope, localEnv, isLast, inAnonStructItem, givenRefId,
   controlStmtContext},
   pp {inAnonStructItem}, localDefs {decorate}, tagEnv {decorate},
@@ -829,26 +977,31 @@ top::StructDecl ::= attrs::Attributes  name::MaybeName  dcls::StructItemList
   top.defs := preDefs ++ dcls.defs ++ postDefs;
 
   attrs.env = top.env;
-  attrs.envScope = top.envScope;
   name.env = top.env;
-  name.envScope = top.envScope;
   dcls.env = addEnv(preDefs, top.env);
-  -- New SG node, LEX edge to top.envScope, define inhs using preDefs
-  dcls.envScope = newScopeLex(top.envScope, preDefs);
   dcls.inStruct = true;
   dcls.isLast = top.isLast;
-
 
   -- Redeclaration error if there IS a forward declaration AND an existing refid declaration.
   top.errors <-
     if !name.tagHasForwardDcl || null(lookupRefId(top.refId, top.env)) then []
     else [errFromOrigin(top, "Redeclaration of struct " ++ name.maybename.fromJust.name)];
+
+
+  attrs.envScope = top.envScope;
+  name.envScope = top.envScope;
+  dcls.envScope = newScopeLex(top.envScope, preDefs);
+
+  top.defsSG := preDefs ++ dcls.defs ++ postDefs;
+  top.globalDefsSG := dcls.globalDefsSG;
+  top.functionScopeDefsSG := dcls.functionScopeDefsSG;
 }
 
 tracked nonterminal UnionDecl with pp, host, maybename, errors, globalDecls,
   functionDecls, defs, env, envScope, localDefs, localEnv, tagEnv, isLast, inAnonStructItem,
   givenRefId, refId, hasConstField, fieldNames, freeVariables,
-  controlStmtContext;
+  controlStmtContext,
+  defsSG, globalDefsSG, functionScopeDefsSG;
 flowtype UnionDecl = decorate {env, envScope, localEnv, isLast, inAnonStructItem, givenRefId,
   controlStmtContext},
   pp {inAnonStructItem}, localDefs {decorate}, tagEnv {decorate},
@@ -893,25 +1046,29 @@ top::UnionDecl ::= attrs::Attributes  name::MaybeName  dcls::StructItemList
   top.defs := preDefs ++ dcls.defs ++ postDefs;
 
   attrs.env = top.env;
-  attrs.envScope = top.envScope;
   name.env = top.env;
-  name.envScope = top.envScope;
   dcls.env = addEnv(preDefs, top.env);
-  -- New SG node, LEX edge to top.envScope, define inhs using preDefs
-  dcls.envScope = newScopeLex(top.envScope, preDefs);
   dcls.inStruct = false;
   dcls.isLast = top.isLast;
-
 
   -- Redeclaration error if there IS a forward declaration AND an existing refid declaration.
   top.errors <-
     if !name.tagHasForwardDcl || null(lookupRefId(top.refId, top.env)) then []
     else [errFromOrigin(top, "Redeclaration of union " ++ name.maybename.fromJust.name)];
+
+  attrs.envScope = top.envScope;
+  name.envScope = top.envScope;
+  dcls.envScope = newScopeLex(top.envScope, preDefs);
+
+  top.defsSG := preDefs ++ dcls.defs ++ postDefs;
+  top.globalDefsSG := dcls.globalDefsSG;
+  top.functionScopeDefsSG := dcls.functionScopeDefsSG; 
 }
 
 tracked nonterminal EnumDecl with pp, host, maybename, errors, globalDecls,
   functionDecls, defs, env, envScope, givenRefId, freeVariables,
-  controlStmtContext;
+  controlStmtContext,
+  defsSG, globalDefsSG, functionScopeDefsSG;
 flowtype EnumDecl = decorate {env, envScope, givenRefId, controlStmtContext};
 
 propagate inStruct, host, errors, globalDecls, functionDecls, freeVariables, controlStmtContext on EnumDecl;
@@ -932,10 +1089,7 @@ top::EnumDecl ::= name::MaybeName  dcls::EnumItemList
   top.defs := thisdcl ++ dcls.defs;
 
   name.env = top.env;
-  name.envScope = top.envScope;
   dcls.env = addEnv(thisdcl, top.env);
-  -- New SG node, LEX edge to top.envScope, define inhs using thisdcl
-  dcls.envScope = newScopeLex(top.envScope, thisdcl);
   dcls.containingEnum = extType(nilQualifier(), enumExtType(top));
   dcls.enumItemValueIn = 0;
 
@@ -943,6 +1097,13 @@ top::EnumDecl ::= name::MaybeName  dcls::EnumItemList
     if null(name.tagLocalLookup) then []
     else [errFromOrigin(top, "Redeclaration of enum " ++ name.maybename.fromJust.name)];
     -- We can rely on the name being present if it's a redeclaration
+
+  name.envScope = top.envScope;
+  dcls.envScope = top.envScope; -- ?
+
+  top.defsSG := thisdcl ++ dcls.defs; -- ?
+  top.globalDefsSG := dcls.globalDefsSG;
+  top.functionScopeDefsSG := dcls.functionScopeDefsSG;
 }
 
 inherited attribute inStruct::Boolean;
@@ -953,7 +1114,8 @@ synthesized attribute appendedStructItemListRes :: StructItemList;
 tracked nonterminal StructItemList with pps, host, errors, globalDecls, functionDecls,
   defs, env, envScope, localDefs, localEnv, hasConstField, fieldNames, inStruct, isLast,
   freeVariables, appendedStructItemList, appendedStructItemListRes,
-  controlStmtContext;
+  controlStmtContext,
+  defsSG, globalDefsSG, functionScopeDefsSG;
 flowtype StructItemList = decorate {env, envScope, localEnv, inStruct, isLast, controlStmtContext},
   hasConstField {decorate}, fieldNames {decorate}, appendedStructItemListRes {appendedStructItemList};
 
@@ -978,13 +1140,17 @@ top::StructItemList ::= h::StructItem  t::StructItemList
      end);
 
   h.env = top.env;
-  h.envScope = top.envScope;
   t.env = addEnv(h.defs, h.env);
-  -- New SG node, LEX edge to h.envScope, define inhs using h.defs
-  t.envScope = newScopeLex(h.envScope, h.defs);
   h.localEnv = top.localEnv;
   t.localEnv = addEnv(h.localDefs, h.localEnv);
   t.isLast = top.isLast;
+
+  h.envScope = top.envScope;
+  t.envScope = newScopeLex(h.envScope, h.defsSG);
+
+  top.defsSG := t.defsSG;
+  top.globalDefsSG := h.globalDefsSG ++ t.globalDefsSG;
+  top.functionScopeDefsSG := h.functionScopeDefsSG ++ t.functionScopeDefsSG;
 }
 
 abstract production nilStructItem
@@ -993,6 +1159,10 @@ top::StructItemList ::=
   top.pps = [];
   top.freeVariables := [];
   top.appendedStructItemListRes = top.appendedStructItemList;
+
+  top.defsSG := [];
+  top.globalDefsSG := [];
+  top.functionScopeDefsSG := [];
 }
 
 function appendStructItemList
@@ -1011,7 +1181,8 @@ restricted synthesized attribute enumItemValue::Integer;
 
 tracked nonterminal EnumItemList with pps, host, errors, globalDecls, functionDecls, defs,
   env, envScope, containingEnum, freeVariables, appendedEnumItemList,
-  appendedEnumItemListRes, enumItemValueIn, controlStmtContext;
+  appendedEnumItemListRes, enumItemValueIn, controlStmtContext,
+  defsSG, globalDefsSG, functionScopeDefsSG;
 flowtype EnumItemList = decorate {env, envScope, containingEnum, enumItemValueIn, controlStmtContext},
   appendedEnumItemListRes {appendedEnumItemList};
 
@@ -1030,13 +1201,17 @@ top::EnumItemList ::= h::EnumItem  t::EnumItemList
   top.appendedEnumItemListRes = consEnumItem(^h, t.appendedEnumItemListRes);
 
   h.env = top.env;
-  h.envScope = top.envScope;
   t.env = addEnv(h.defs, h.env);
-  -- New SG node, LEX edge to h.envScope, define inhs using h.defs
-  t.envScope = newScopeLex(h.envScope, h.defs);
 
   h.enumItemValueIn = top.enumItemValueIn;
   t.enumItemValueIn = h.enumItemValue + 1;
+
+  h.envScope = top.envScope;
+  t.envScope = newScopeLex(h.envScope, h.defsSG);
+
+  top.defsSG := t.defsSG;
+  top.globalDefsSG := h.globalDefsSG ++ t.globalDefsSG;
+  top.functionScopeDefsSG := h.functionScopeDefsSG ++ t.functionScopeDefsSG;
 }
 
 abstract production nilEnumItem
@@ -1045,6 +1220,10 @@ top::EnumItemList ::=
   top.pps = [];
   top.freeVariables := [];
   top.appendedEnumItemListRes = top.appendedEnumItemList;
+
+  top.defsSG := [];
+  top.globalDefsSG := [];
+  top.functionScopeDefsSG := [];
 }
 
 function appendEnumItemList
@@ -1056,7 +1235,8 @@ EnumItemList ::= e1::EnumItemList e2::EnumItemList
 
 tracked nonterminal StructItem with pp, host, errors, globalDecls, functionDecls, defs,
   env, envScope, localDefs, localEnv, hasConstField, fieldNames, inStruct, isLast, freeVariables,
-  controlStmtContext;
+  controlStmtContext,
+  defsSG, globalDefsSG, functionScopeDefsSG;
 flowtype StructItem = decorate {env, envScope, localEnv, inStruct, isLast, controlStmtContext},
   hasConstField {decorate}, fieldNames {decorate};
 
@@ -1075,46 +1255,68 @@ top::StructItem ::= attrs::Attributes  ty::BaseTypeExpr  dcls::StructDeclarators
     else structItem(attrs.host, ty.host, dcls.host);
 
   attrs.env = top.env;
-  attrs.envScope = top.envScope;
   ty.env = top.env;
-  ty.envScope = top.envScope;
   ty.givenRefId = attrs.maybeRefId;
   dcls.env = addEnv(ty.defs, ty.env);
-  -- New SG node, LEX edge to ty.envScope, define inhs using ty.defs
-  dcls.envScope = newScopeLex(ty.envScope, ty.defs);
   dcls.baseType = ty.typerep;
   dcls.isLast = top.isLast;
   dcls.typeModifierIn = ty.typeModifier;
   dcls.givenAttributes = ^attrs;
+
+  attrs.envScope = top.envScope;
+  ty.envScope = top.envScope;
+  dcls.envScope = newScopeLex(ty.envScope, ty.defsSG);
+
+  top.defsSG := dcls.defsSG;
+  top.globalDefsSG := ty.globalDefsSG ++ dcls.globalDefsSG;
+  top.functionScopeDefsSG := ty.functionScopeDefsSG ++ dcls.functionScopeDefsSG;
 }
 abstract production structItems
 top::StructItem ::= dcls::StructItemList
 {
-  propagate env, envScope, host;
+  propagate env, host;
   top.pp = terminate(line(), dcls.pps);
   dcls.isLast = top.isLast;
+
+  dcls.envScope = top.envScope;
+
+  top.defsSG := dcls.defsSG;
+  top.globalDefsSG := dcls.globalDefsSG;
+  top.functionScopeDefsSG := dcls.functionScopeDefsSG;
 }
 abstract production anonStructStructItem
 top::StructItem ::= d::StructDecl
 {
-  propagate env, envScope, host;
+  propagate env, host;
   top.pp = cat(d.pp, semi());
   top.fieldNames := [right(refIdExtType(structSEU(), map((.name), d.maybename), d.refId))];
 
   d.isLast = top.isLast;
   d.inAnonStructItem = true;
   d.givenRefId = nothing();
+
+  d.envScope = top.envScope;
+
+  top.defsSG := d.defsSG;
+  top.globalDefsSG := d.globalDefsSG;
+  top.functionScopeDefsSG := d.functionScopeDefsSG;
 }
 abstract production anonUnionStructItem
 top::StructItem ::= d::UnionDecl
 {
-  propagate env, envScope, host;
+  propagate env, host;
   top.pp = cat(d.pp, semi());
   top.fieldNames := [right(refIdExtType(unionSEU(), map((.name), d.maybename), d.refId))];
 
   d.isLast = top.isLast;
   d.inAnonStructItem = true;
   d.givenRefId = nothing();
+
+  d.envScope = top.envScope;
+
+  top.defsSG := d.defsSG;
+  top.globalDefsSG := d.globalDefsSG;
+  top.functionScopeDefsSG := d.functionScopeDefsSG;
 }
 abstract production warnStructItem
 top::StructItem ::= msg::[Message]
@@ -1122,6 +1324,10 @@ top::StructItem ::= msg::[Message]
   propagate host;
   top.pp = notext();
   top.errors <- msg;
+
+  top.defsSG := [];
+  top.globalDefsSG := [];
+  top.functionScopeDefsSG := [];
 }
 
 synthesized attribute hostStructItems::[StructItem];
@@ -1129,7 +1335,8 @@ synthesized attribute hostStructItems::[StructItem];
 tracked nonterminal StructDeclarators with pps, host, hostStructItems, hasModifiedTypeExpr,
   errors, globalDecls, functionDecls, defs, localDefs, hasConstField, fieldNames,
   env, envScope, localEnv, baseType, inStruct, isLast, typeModifierIn, givenAttributes,
-  freeVariables, controlStmtContext;
+  freeVariables, controlStmtContext,
+  defsSG, globalDefsSG, functionScopeDefsSG;
 flowtype StructDeclarators = decorate {env, envScope, localEnv, baseType, inStruct,
   isLast, typeModifierIn, givenAttributes, controlStmtContext},
   hostStructItems {decorate}, hasModifiedTypeExpr {decorate},
@@ -1156,13 +1363,18 @@ top::StructDeclarators ::= h::StructDeclarator  t::StructDeclarators
      end);
 
   h.env = top.env;
-  h.envScope = top.envScope;
   t.env = addEnv(h.defs, h.env);
-  -- New SG node, LEX edge to h.envScope, define inhs using h.defs
-  t.envScope = newScopeLex(h.envScope, h.defs);
   h.localEnv = top.localEnv;
   t.localEnv = addEnv(h.localDefs, h.localEnv);
   t.isLast = top.isLast;
+
+  h.envScope = top.envScope;
+  -- New SG node, LEX edge to h.envScope, define inhs using h.defs
+  t.envScope = newScopeLex(h.envScope, h.defsSG);
+
+  top.defsSG := t.defsSG;
+  top.globalDefsSG := h.globalDefsSG ++ t.globalDefsSG;
+  top.functionScopeDefsSG := h.functionScopeDefsSG ++ t.functionScopeDefsSG;
 }
 abstract production nilStructDeclarator
 top::StructDeclarators ::=
@@ -1170,6 +1382,10 @@ top::StructDeclarators ::=
   top.pps = [];
   top.hostStructItems = [];
   top.freeVariables := [];
+
+  top.defsSG := [];
+  top.globalDefsSG := [];
+  top.functionScopeDefsSG := [];
 }
 
 synthesized attribute hostStructItem::StructItem;
@@ -1177,7 +1393,8 @@ synthesized attribute hostStructItem::StructItem;
 tracked nonterminal StructDeclarator with pps, host, hostStructItem, hasModifiedTypeExpr,
   errors, globalDecls, functionDecls, defs, localDefs, hasConstField, fieldNames,
   env, envScope, localEnv, typerep, baseType, inStruct, isLast, typeModifierIn,
-  givenAttributes, freeVariables, controlStmtContext;
+  givenAttributes, freeVariables, controlStmtContext,
+  defsSG, globalDefsSG, functionScopeDefsSG;
 flowtype StructDeclarator = decorate {env, envScope, localEnv, baseType, inStruct, isLast,
   typeModifierIn, givenAttributes, controlStmtContext},
   hostStructItem {decorate}, hasModifiedTypeExpr {decorate}, hasConstField {decorate},
@@ -1220,16 +1437,21 @@ top::StructDeclarator ::= name::Name  ty::TypeModifierExpr  attrs::Attributes
     else [];
 
   name.env = top.localEnv;
-  name.envScope = top.envScope; -- todo: is this right? seems like localEnv corresponds to a particular kind of query in SGs
   ty.env = top.env;
-  ty.envScope = top.envScope;
   attrs.env = top.env;
-  attrs.envScope = top.envScope;
 
   local allAttrs :: Attributes = appendAttribute(top.givenAttributes, ^attrs);
   allAttrs.env = top.env;
-  allAttrs.envScope = top.envScope;
   allAttrs.controlStmtContext = top.controlStmtContext;
+
+  name.envScope = top.envScope;
+  ty.envScope = top.envScope;
+  attrs.envScope = top.envScope;
+  allAttrs.envScope = top.envScope;
+
+  top.defsSG := [valueDef(name.name, fieldValueItem(top))] ++ ty.defsSG; -- ?
+  top.globalDefsSG := ty.globalDefsSG;
+  top.functionScopeDefsSG := ty.functionScopeDefsSG;
 }
 abstract production structBitfield
 top::StructDeclarator ::= name::MaybeName  ty::TypeModifierExpr  e::Expr  attrs::Attributes
@@ -1270,18 +1492,23 @@ top::StructDeclarator ::= name::MaybeName  ty::TypeModifierExpr  e::Expr  attrs:
     else [];
 
   name.env = top.localEnv;
-  name.envScope = top.envScope; -- todo: is this right? same comment as in structField
   ty.env = top.env;
-  ty.envScope = top.envScope;
   e.env = top.env;
-  e.envScope = top.envScope;
   attrs.env = top.env;
-  attrs.envScope = top.envScope;
 
   local allAttrs :: Attributes = appendAttribute(top.givenAttributes, ^attrs);
   allAttrs.env = top.env;
-  allAttrs.envScope = top.envScope;
   allAttrs.controlStmtContext = top.controlStmtContext;
+
+  name.envScope = top.envScope; -- todo: is this right? same comment as in structField
+  ty.envScope = top.envScope;
+  e.envScope = top.envScope;
+  attrs.envScope = top.envScope;
+  allAttrs.envScope = top.envScope;
+
+  top.defsSG := thisdcl ++ ty.defsSG ++ e.defsSG; -- ?
+  top.globalDefsSG := ty.globalDefsSG ++ e.globalDefsSG;
+  top.functionScopeDefsSG := ty.functionScopeDefsSG ++ e.functionScopeDefsSG;
 }
 -- Similar to external declarations, this pretends not to exist if it's only a warning
 abstract production warnStructField
@@ -1295,16 +1522,21 @@ top::StructDeclarator ::= msg::[Message]
   top.fieldNames := [];
   top.hasConstField := false;
   top.typerep = errorType(); -- TODO fix this? add locaiton maybe?
+
+  top.defsSG := [];
+  top.globalDefsSG := [];
+  top.functionScopeDefsSG := [];
 }
 
 tracked nonterminal EnumItem with pp, name, host, errors, globalDecls, functionDecls,
   defs, env, envScope, containingEnum, enumItemValue, enumItemValueIn, typerep,
-  freeVariables, controlStmtContext;
+  freeVariables, controlStmtContext,
+  defsSG, globalDefsSG, functionScopeDefsSG;
 flowtype EnumItem = decorate {env, envScope, containingEnum, enumItemValueIn, 
   controlStmtContext},
   name {}, enumItemValue {decorate};
 
-propagate env, envScope, host, errors, globalDecls, functionDecls, freeVariables, controlStmtContext on EnumItem;
+propagate env, host, errors, globalDecls, functionDecls, freeVariables, controlStmtContext on EnumItem;
 
 abstract production enumItem
 top::EnumItem ::= name::Name  e::MaybeExpr
@@ -1320,6 +1552,13 @@ top::EnumItem ::= name::Name  e::MaybeExpr
     if e.isJust && !e.integerConstantValue.isJust
     then [errFromOrigin(name, s"Enum item value must be an integer constant expression (got ${show(80, e.pp)})")]
     else [];
+
+  name.envScope = top.envScope;
+  e.envScope = top.envScope;
+
+  top.defsSG := e.defsSG;
+  top.globalDefsSG := e.globalDefsSG;
+  top.functionScopeDefsSG := e.functionScopeDefsSG;
 }
 
 monoid attribute isExtern::Boolean with false, ||;

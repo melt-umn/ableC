@@ -2,7 +2,8 @@ grammar edu:umn:cs:melt:ableC:abstractsyntax:host;
 
 tracked nonterminal MaybeExpr with pp, host, isJust, errors, globalDecls, functionDecls,
   defs, env, envScope, maybeTyperep, freeVariables, justTheExpr, isLValue,
-  integerConstantValue, controlStmtContext;
+  integerConstantValue, controlStmtContext,
+  defsSG, bindDefsSG, globalDefsSG, functionScopeDefsSG;
 
 flowtype MaybeExpr = decorate {env, envScope, controlStmtContext},
   isJust {}, justTheExpr {}, maybeTyperep {decorate}, integerConstantValue {decorate};
@@ -22,6 +23,11 @@ top::MaybeExpr ::= e::Expr
   top.maybeTyperep = just(e.typerep);
   top.isLValue = e.isLValue;
   top.integerConstantValue = e.integerConstantValue;
+
+  top.defsSG := e.defsSG;
+  top.bindDefsSG := e.bindDefsSG;
+  top.globalDefsSG := e.globalDefsSG;
+  top.functionScopeDefsSG := e.functionScopeDefsSG;
 }
 abstract production nothingExpr
 top::MaybeExpr ::=
@@ -32,13 +38,19 @@ top::MaybeExpr ::=
   top.maybeTyperep = nothing();
   top.isLValue = false;
   implicit top.integerConstantValue = ;
+
+  top.defsSG := [];
+  top.bindDefsSG := [];
+  top.globalDefsSG := [];
+  top.functionScopeDefsSG := [];
 }
 
 tracked nonterminal Exprs with pps, host, errors, globalDecls, functionDecls, defs, env, envScope,
   expectedTypes, argumentPosition, callExpr, argumentErrors, typereps, count, exprs,
   callVariadic, freeVariables, appendedExprs, appendedRes, isLValue, isSimple,
   bindName, bindRefExprs, bindDefs, hostBindDecls,
-  controlStmtContext;
+  controlStmtContext,
+  defsSG, bindDefsSG, globalDefsSG, functionScopeDefsSG;
 
 flowtype Exprs = decorate {env, envScope, controlStmtContext},
   argumentErrors {decorate, expectedTypes, argumentPosition, callExpr, callVariadic},
@@ -95,16 +107,21 @@ top::Exprs ::= h::Expr  t::Exprs
   t.appendedExprs = top.appendedExprs;
 
   h.env = top.env;
-  h.envScope = top.envScope;
   t.env = addEnv(h.defs, h.env);
-  -- New SG node, LEX edge to h.envScope, define inhs using h.defs
-  t.envScope = newScopeLex(h.envScope, h.defs);
+
+  h.envScope = top.envScope; -- ?
+  t.envScope = top.envScope;
 
   h.bindName = name(top.bindName.name ++ "_" ++ toString(t.count));
   t.bindName = top.bindName;
   top.bindRefExprs = h.bindRefExpr :: t.bindRefExprs;
   top.bindDefs = h.bindDefs ++ t.bindDefs;
   top.hostBindDecls = consDecl(h.hostBindDecl, t.hostBindDecls);
+
+  top.defsSG := []; -- ?
+  top.bindDefsSG := [];
+  top.globalDefsSG := h.globalDefsSG ++ t.globalDefsSG;
+  top.functionScopeDefsSG := h.functionScopeDefsSG ++ t.functionScopeDefsSG;
 }
 abstract production nilExpr
 top::Exprs ::=
@@ -125,6 +142,11 @@ top::Exprs ::=
     if null(top.expectedTypes) then []
     else
       [errFromOrigin(top.callExpr, s"call expected ${toString(top.argumentPosition + length(top.expectedTypes) - 1)} arguments, got only ${toString(top.argumentPosition - 1)}")];
+
+  top.defsSG := [];
+  top.bindDefsSG := [];
+  top.globalDefsSG := [];
+  top.functionScopeDefsSG := [];
 }
 
 function appendExprs
@@ -136,7 +158,8 @@ Exprs ::= e1::Exprs e2::Exprs
 }
 
 tracked nonterminal ExprOrTypeName with pp, host, hostDecls, errors, globalDecls, functionDecls,
-  defs, env, envScope, typerep, freeVariables, isLValue, controlStmtContext;
+  defs, env, envScope, typerep, freeVariables, isLValue, controlStmtContext,
+  defsSG, bindDefsSG, globalDefsSG, functionScopeDefsSG;
 
 flowtype ExprOrTypeName = decorate {env, envScope, controlStmtContext};
 
@@ -149,6 +172,11 @@ top::ExprOrTypeName ::= e::Expr
   -- Disregarding type exprs in e for hostDecls here.
   top.typerep = e.typerep;
   top.isLValue = e.isLValue;
+
+  top.defsSG := [];
+  top.bindDefsSG := [];
+  top.globalDefsSG := e.globalDefsSG;
+  top.functionScopeDefsSG := e.functionScopeDefsSG;
 }
 abstract production typeNameExpr
 top::ExprOrTypeName ::= ty::TypeName
@@ -156,6 +184,11 @@ top::ExprOrTypeName ::= ty::TypeName
   top.pp = ty.pp;
   top.typerep = ty.typerep;
   top.isLValue = false;
+
+  top.defsSG := [];
+  top.bindDefsSG := [];
+  top.globalDefsSG := ty.globalDefsSG;
+  top.functionScopeDefsSG := ty.functionScopeDefsSG;
 }
 
 

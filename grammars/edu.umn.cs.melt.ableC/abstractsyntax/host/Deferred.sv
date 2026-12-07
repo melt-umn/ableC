@@ -14,6 +14,10 @@ top::Decl ::= refId::String d::Decl
   top.functionDecls := if refIdExists then d.functionDecls else [];
   top.defs := if refIdExists then d.defs else [deferredDeclDef(refId, ^d)];
   top.freeVariables := if refIdExists then d.freeVariables else [];
+
+  top.defsSG := if refIdExists then d.defs else [deferredDeclDef(refId, ^d)];
+  top.globalDefsSG := if refIdExists then globalDeclsDefs(d.globalDecls) else [];
+  top.functionScopeDefsSG := if refIdExists then functionDeclsDefs(d.functionDecls) else [];
 }
 
 production foldDeferredDecl

@@ -9,7 +9,8 @@ propagate host on MaybeInitializer, InitList, Init, Designator;
 propagate freeVariables on MaybeInitializer, Initializer, Init, Designator;
 
 tracked nonterminal MaybeInitializer with pp, host, typerep, errors, globalDecls,
-  functionDecls, defs, env, envScope, expectedType, freeVariables, controlStmtContext;
+  functionDecls, defs, env, envScope, expectedType, freeVariables, controlStmtContext,
+  defsSG, globalDefsSG, functionScopeDefsSG;
 flowtype MaybeInitializer = decorate {env, envScope, expectedType, controlStmtContext};
 
 propagate controlStmtContext on MaybeInitializer;
@@ -19,6 +20,10 @@ top::MaybeInitializer ::=
 {
   top.pp = notext();
   top.typerep = top.expectedType;
+
+  top.defsSG := [];
+  top.globalDefsSG := [];
+  top.functionScopeDefsSG := [];
 }
 abstract production justInitializer
 top::MaybeInitializer ::= i::Initializer
@@ -30,6 +35,10 @@ top::MaybeInitializer ::= i::Initializer
   i.initializerPos = "initializer";
   i.expectedType = top.expectedType;
   i.inObject = false;
+
+  top.defsSG := i.defsSG;
+  top.globalDefsSG := i.globalDefsSG;
+  top.functionScopeDefsSG := i.functionScopeDefsSG;
 }
 
 threaded attribute expectedTypes, expectedTypesOut :: [Type];
@@ -40,7 +49,8 @@ synthesized attribute asExpr::Expr;
 tracked nonterminal Initializer with pp, host, typerep, errors, globalDecls,
   functionDecls, defs, env, envScope, initializerPos, inObject, expectedType, expectedTypesOut,
   nestedInits, nestedInitsOut, freeVariables, controlStmtContext,
-  isSimple, asExpr;
+  isSimple, asExpr,
+  defsSG, globalDefsSG, functionScopeDefsSG;
 flowtype Initializer = decorate {env, envScope, initializerPos, inObject, expectedType,
   controlStmtContext},
   expectedTypesOut {decorate}, nestedInitsOut {decorate, nestedInits}, asExpr {decorate}, isSimple {decorate};
@@ -80,6 +90,10 @@ top::Initializer ::= e::Expr
     | _ when typeAssignableTo(top.expectedType, e.typerep) -> []
     | _ -> [errFromOrigin(e, s"Incompatible types in ${top.initializerPos}, expected ${show(80, top.expectedType)} but found ${show(80, e.typerep)}")]
     end;
+
+  top.defsSG := e.defsSG;
+  top.globalDefsSG := e.globalDefsSG;
+  top.functionScopeDefsSG := e.functionScopeDefsSG;
 }
 
 abstract production objectInitializer
@@ -134,6 +148,10 @@ top::Initializer ::= @l::InitList
     | t, nothing() when top.inObject -> [wrnFromOrigin(top, s"Braces around scalar initializer for type ${show(80, t)}.")]
     | _, _ -> []
     end;
+
+  top.defsSG := l.defsSG;
+  top.globalDefsSG := l.globalDefsSG;
+  top.functionScopeDefsSG := l.functionScopeDefsSG;
 }
 
 threaded attribute initIndex, initIndexOut::Integer;
@@ -142,7 +160,8 @@ monoid attribute maxIndex::Integer with -1, max;
 tracked nonterminal InitList with pps, initIndex, initIndexOut, maxIndex, host, typerep,
   errors, globalDecls, functionDecls, defs, env, envScope, expectedType, expectedTypes,
   nestedInits, freeVariables, controlStmtContext,
-  isSimple;
+  isSimple,
+  defsSG, globalDefsSG, functionScopeDefsSG;
 flowtype InitList = decorate {initIndex, env, envScope, expectedType, expectedTypes,
   controlStmtContext},
   maxIndex {decorate};
@@ -157,6 +176,10 @@ top::InitList ::=
       arrayType(^e, ^i, ^sm, constantArrayType(top.maxIndex + 1))
     | t -> t
     end;
+
+  top.defsSG := [];
+  top.globalDefsSG := [];
+  top.functionScopeDefsSG := [];
 }
 
 abstract production consInit
@@ -172,7 +195,11 @@ top::InitList ::= h::Init  t::InitList
   h.envScope = top.envScope;
   t.env = addEnv(h.defs, h.env);
   -- New SG node, LEX edge to h.envScope, define inhs using h.defs
-  t.envScope = newScopeLex(h.envScope, h.defs);
+  t.envScope = newScopeLex(h.envScope, h.defsSG);
+
+  top.defsSG := h.defsSG ++ t.defsSG;
+  top.globalDefsSG := h.globalDefsSG ++ t.globalDefsSG;
+  top.functionScopeDefsSG := h.functionScopeDefsSG ++ t.functionScopeDefsSG;
 }
 
 abstract production nilInit
@@ -181,6 +208,10 @@ top::InitList ::=
   top.pps = [];
   top.freeVariables := [];
   top.isSimple = true;
+
+  top.defsSG := [];
+  top.globalDefsSG := [];
+  top.functionScopeDefsSG := [];
 }
 
 fun appendInitList InitList ::= l1::InitList l2::InitList =
@@ -192,7 +223,8 @@ fun appendInitList InitList ::= l1::InitList l2::InitList =
 tracked nonterminal Init with pp, initIndex, initIndexOut, maxIndex, host, errors,
   globalDecls, functionDecls, defs, env, envScope, expectedType, expectedTypes, expectedTypesOut,
   nestedInits, nestedInitsOut, freeVariables, controlStmtContext,
-  isSimple;
+  isSimple,
+  defsSG, globalDefsSG, functionScopeDefsSG;
 flowtype Init = decorate {initIndex, env, envScope, expectedType, expectedTypes,
   controlStmtContext},
   maxIndex {decorate}, initIndexOut {decorate}, expectedTypesOut {decorate};
@@ -228,6 +260,10 @@ top::Init ::= i::Initializer
     else [];
 
   i.initializerPos = s"positional initializer for type ${show(80, top.expectedType)}"; -- TODO: Include the field name, somehow.
+
+  top.defsSG := i.defsSG;
+  top.globalDefsSG := i.globalDefsSG;
+  top.functionScopeDefsSG := i.functionScopeDefsSG;
 }
 
 abstract production designatedInit
@@ -247,10 +283,14 @@ top::Init ::= d::Designator  i::Initializer
   d.envScope = top.envScope;
   i.env = addEnv(d.defs, d.env);
   -- New SG node, LEX edge to d.envScope, define inhs using d.defs
-  i.envScope = newScopeLex(d.envScope, d.defs);
+  i.envScope = newScopeLex(d.envScope, d.defsSG);
   i.initializerPos = s"member ${show(80, d.pp)} of ${show(80, top.expectedType)}";
   i.inObject = true;
   i.expectedType = d.typerep;
+
+  top.defsSG := d.defsSG ++ i.defsSG;
+  top.globalDefsSG := d.globalDefsSG ++ i.globalDefsSG;
+  top.functionScopeDefsSG := d.functionScopeDefsSG ++ i.functionScopeDefsSG;
 }
 
 {--
@@ -258,7 +298,8 @@ top::Init ::= d::Designator  i::Initializer
  - e.g.  "[1].d[0] = e" gives "array(0, field(d, array(1, initial)))"
  -}
 tracked nonterminal Designator with pp, maxIndex, host, errors, globalDecls, functionDecls,
-  defs, env, envScope, expectedType, expectedTypesOut, typerep, freeVariables, controlStmtContext;
+  defs, env, envScope, expectedType, expectedTypesOut, typerep, freeVariables, controlStmtContext,
+  defsSG, globalDefsSG, functionScopeDefsSG;
 flowtype Designator = decorate {env, envScope, expectedType, controlStmtContext},
   maxIndex {decorate}, expectedTypesOut {decorate};
 
@@ -271,12 +312,16 @@ top::Designator ::=
   top.maxIndex := -1;
   top.expectedTypesOut = [];
   top.typerep = top.expectedType;
+
+  top.defsSG := [];
+  top.globalDefsSG := [];
+  top.functionScopeDefsSG := [];
 }
 
 abstract production fieldDesignator
 top::Designator ::= d::Designator  f::Name
 {
-  propagate env, envScope;
+  propagate env;
 
   top.pp = ppConcat([d.pp, text("."), f.pp]);
   top.maxIndex := -1;
@@ -333,6 +378,13 @@ top::Designator ::= d::Designator  f::Name
     | [] -> []
     end;
   top.typerep = d.typerep;
+
+  d.envScope = top.envScope;
+  f.envScope = top.envScope; -- ?
+
+  top.defsSG := d.defsSG;
+  top.globalDefsSG := d.globalDefsSG;
+  top.functionScopeDefsSG := d.functionScopeDefsSG;
 }
 
 abstract production arrayDesignator
@@ -371,20 +423,24 @@ top::Designator ::= d::Designator  e::Expr
     | _ -> []
     end;
 
-  d.env = top.env;
-  d.envScope = top.envScope;
-  e.env = addEnv(d.defs, d.env);
-  -- New SG node, LEX edge to d.envScope, define inhs using d.defs
-  e.envScope = newScopeLex(d.envScope, d.defs);
-
   top.typerep = d.typerep;
+
+  d.env = top.env;
+  e.env = addEnv(d.defs, d.env);
+  
+  d.envScope = top.envScope;
+  e.envScope = top.envScope; -- ?
+
+  top.defsSG := d.defsSG ++ e.defsSG;
+  top.globalDefsSG := d.globalDefsSG ++ e.globalDefsSG;
+  top.functionScopeDefsSG := d.functionScopeDefsSG ++ e.functionScopeDefsSG;
 }
 
 -- GCC extension
 abstract production arrayRangeDesignator
 top::Designator ::= d::Designator  l::Expr  u::Expr
 {
-  propagate env, envScope;
+  propagate env;
 
   top.pp = ppConcat([d.pp, text("["), l.pp, text("..."), u.pp, text("]")]);
   top.maxIndex := fromMaybe(-1, u.integerConstantValue);
@@ -434,5 +490,13 @@ top::Designator ::= d::Designator  l::Expr  u::Expr
     end;
 
   top.typerep = d.typerep;
+
+  d.envScope = top.envScope; -- ?
+  l.envScope = top.envScope;
+  u.envScope = top.envScope;
+
+  top.defsSG := d.defsSG ++ l.defsSG ++ u.defsSG;
+  top.globalDefsSG := d.globalDefsSG ++ l.globalDefsSG ++ u.globalDefsSG;
+  top.functionScopeDefsSG := d.functionScopeDefsSG ++ l.functionScopeDefsSG ++ u.functionScopeDefsSG;
 }
 

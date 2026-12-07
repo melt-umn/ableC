@@ -13,6 +13,11 @@ top::Expr ::= c::NumericConstant
   top.isLValue = false;
   top.isSimple = true;
   top.integerConstantValue = c.integerConstantValue;
+
+  top.defsSG := [];
+  top.bindDefsSG := [];
+  top.globalDefsSG := [];
+  top.functionScopeDefsSG := [];
 }
 abstract production imaginaryConstant
 top::Expr ::= c::NumericConstant
@@ -28,6 +33,11 @@ top::Expr ::= c::NumericConstant
     end);
   top.isLValue = false;
   top.isSimple = true;
+
+  top.defsSG := [];
+  top.bindDefsSG := [];
+  top.globalDefsSG := [];
+  top.functionScopeDefsSG := [];
 }
 abstract production characterConstant
 top::Expr ::= num::String  c::CharPrefix
@@ -37,6 +47,11 @@ top::Expr ::= num::String  c::CharPrefix
   top.typerep = builtinType(nilQualifier(), signedType(charType())); -- TODO: no idea
   top.isLValue = false;
   top.isSimple = true;
+
+  top.defsSG := [];
+  top.bindDefsSG := [];
+  top.globalDefsSG := [];
+  top.functionScopeDefsSG := [];
 }
 
 tracked nonterminal NumericConstant with pp, mangledName, host, errors, env, envScope, constanttyperep, integerConstantValue;

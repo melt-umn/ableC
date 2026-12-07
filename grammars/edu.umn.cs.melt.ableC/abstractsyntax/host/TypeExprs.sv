@@ -54,7 +54,8 @@ synthesized attribute bty :: Decorated BaseTypeExpr;
 synthesized attribute mty :: Decorated TypeModifierExpr;
 
 tracked nonterminal TypeName with env, envScope, typerep, bty, mty, pp, host, errors, globalDecls,
-  functionDecls, hostDecls, defs, freeVariables, controlStmtContext;
+  functionDecls, hostDecls, defs, freeVariables, controlStmtContext,
+  defsSG, globalDefsSG, functionScopeDefsSG;
 flowtype TypeName = decorate {env, envScope, controlStmtContext},
   bty {decorate}, mty {decorate}, hostDecls {decorate};
 
@@ -71,10 +72,7 @@ top::TypeName ::= bty::BaseTypeExpr  mty::TypeModifierExpr
   top.mty = mty;
   bty.givenRefId = nothing();
   bty.env = top.env;
-  bty.envScope = top.envScope;
   mty.env = addEnv(bty.defs, bty.env);
-  -- New SG node, LEX edge to bty.envScope, define inhs using bty.defs
-  mty.envScope = newScopeLex(bty.envScope, bty.defs);
   mty.baseType = bty.typerep;
   mty.typeModifierIn = bty.typeModifier;
   top.globalDecls :=
@@ -88,6 +86,13 @@ top::TypeName ::= bty::BaseTypeExpr  mty::TypeModifierExpr
         bty.hostDecls)
     | nothing() -> []
     end ++ bty.globalDecls ++ mty.globalDecls;
+
+  bty.envScope = top.envScope;
+  mty.envScope = newScopeLex(bty.envScope, bty.defsSG);
+
+  top.defsSG := bty.defsSG ++ mty.defsSG;
+  top.globalDefsSG := bty.globalDefsSG ++ mty.globalDefsSG;
+  top.functionScopeDefsSG := bty.functionScopeDefsSG ++ mty.functionScopeDefsSG;
 }
 
 {--
@@ -95,7 +100,8 @@ top::TypeName ::= bty::BaseTypeExpr  mty::TypeModifierExpr
  -}
 tracked nonterminal BaseTypeExpr with env, envScope, typerep, pp, host, errors, globalDecls,
   functionDecls, typeModifier, hostDecls, defs, givenRefId, freeVariables,
-  controlStmtContext;
+  controlStmtContext,
+  defsSG, globalDefsSG, functionScopeDefsSG;
 flowtype BaseTypeExpr = decorate {env, envScope, givenRefId, controlStmtContext},
   typeModifier {decorate}, hostDecls {decorate};
 
@@ -107,6 +113,10 @@ top::BaseTypeExpr ::= msg::[Message]
   top.typerep = errorType();
   top.errors <- msg;
   top.typeModifier = baseTypeExpr();
+
+  top.defsSG := [];
+  top.globalDefsSG := [];
+  top.functionScopeDefsSG := [];
 }
 
 {-- Raise messages about something syntactic but return ty as the reported type. -}
@@ -118,6 +128,10 @@ top::BaseTypeExpr ::= msg::[Message]  ty::BaseTypeExpr
   top.typerep = ty.typerep;
   top.errors <- msg;
   top.typeModifier = ty.typeModifier;
+
+  top.defsSG := ty.defsSG;
+  top.globalDefsSG := ty.globalDefsSG;
+  top.functionScopeDefsSG := ty.functionScopeDefsSG;
 }
 
 {-- Constructs a TypeExpr by translating a Type back to a TypeExpr
@@ -151,8 +165,12 @@ top::BaseTypeExpr ::= d::[Def]  bty::BaseTypeExpr
   top.defs <- d;
 
   bty.env = addEnv(d, top.env);
-  -- New SG node, LEX edge to top.envScope, define inhs using d
+  
   bty.envScope = newScopeLex(top.envScope, d);
+
+  top.defsSG := bty.defsSG;
+  top.globalDefsSG := bty.globalDefsSG;
+  top.functionScopeDefsSG := bty.functionScopeDefsSG;
 }
 
 {-- A TypeExpr that contains a type modifier which must be lifted out
@@ -166,6 +184,11 @@ top::BaseTypeExpr ::= ty::TypeName
   top.host = fromMaybe(ty.bty, ty.mty.modifiedBaseTypeExpr).host;
   top.typerep = ty.typerep;
   top.typeModifier = ty.mty.host;
+
+
+  top.defsSG := ty.defsSG;
+  top.globalDefsSG := ty.globalDefsSG;
+  top.functionScopeDefsSG := ty.functionScopeDefsSG;
 }
 
 {-- Builtin C types: void, unsigned int, signed char, float, bool, etc.
@@ -178,6 +201,10 @@ top::BaseTypeExpr ::= q::Qualifiers  result::BuiltinType
   top.typerep = builtinType(^q, result);
   top.typeModifier = baseTypeExpr();
   q.typeToQualify = top.typerep;
+
+  top.defsSG := [];
+  top.globalDefsSG := [];
+  top.functionScopeDefsSG := [];
 }
 
 {-- A reference to a tag type. e.g. 'struct foo' not 'struct foo {...}' -}
@@ -253,6 +280,10 @@ top::BaseTypeExpr ::= q::Qualifiers  kwd::StructOrEnumOrUnion  n::Name
     end;
 
   q.typeToQualify = top.typerep;
+
+  top.defsSG := [];
+  top.globalDefsSG := [];
+  top.functionScopeDefsSG := [];
 }
 
 {-- References to anon tag types by refId.  Can't appear in code, but can be generated
@@ -267,13 +298,17 @@ top::BaseTypeExpr ::= q::Qualifiers  kwd::StructOrEnumOrUnion  refId::String
   top.hostDecls := [typeExprDecl(nilAttribute(), top.host)];
 
   q.typeToQualify = top.typerep;
+
+  top.defsSG := [];
+  top.globalDefsSG := [];
+  top.functionScopeDefsSG := [];
 }
 
 {-- An actual declaration of, not reference to, a struct. -}
 abstract production structTypeExpr
 top::BaseTypeExpr ::= q::Qualifiers  def::StructDecl
 {
-  propagate env, envScope, host, errors, globalDecls, functionDecls, defs, freeVariables, controlStmtContext;
+  propagate env, host, errors, globalDecls, functionDecls, defs, freeVariables, controlStmtContext;
   top.pp = ppConcat([terminate(space(), q.pps), def.pp ]);
   top.typerep = extType(^q, refIdExtType(structSEU(), map((.name), def.maybename), def.refId));
   top.typeModifier = baseTypeExpr();
@@ -282,13 +317,19 @@ top::BaseTypeExpr ::= q::Qualifiers  def::StructDecl
   def.localEnv = emptyEnv();
   def.isLast = true;
   def.inAnonStructItem = false;
+
+  def.envScope = top.envScope;
+
+  top.defsSG := def.defsSG;
+  top.globalDefsSG := def.globalDefsSG;
+  top.functionScopeDefsSG := def.functionScopeDefsSG;
 }
 
 {-- An actual declaration of, not reference to, a union. -}
 abstract production unionTypeExpr
 top::BaseTypeExpr ::= q::Qualifiers  def::UnionDecl
 {
-  propagate env, envScope, host, errors, globalDecls, functionDecls, defs, freeVariables, controlStmtContext;
+  propagate env, host, errors, globalDecls, functionDecls, defs, freeVariables, controlStmtContext;
   top.pp = ppConcat([terminate(space(), q.pps), def.pp ]);
   top.typerep = extType(^q, refIdExtType(unionSEU(), map((.name), def.maybename), def.refId));
   top.typeModifier = baseTypeExpr();
@@ -297,18 +338,30 @@ top::BaseTypeExpr ::= q::Qualifiers  def::UnionDecl
   def.localEnv = emptyEnv();
   def.isLast = true;
   def.inAnonStructItem = false;
+
+  def.envScope = top.envScope;
+
+  top.defsSG := def.defsSG;
+  top.globalDefsSG := def.globalDefsSG;
+  top.functionScopeDefsSG := def.functionScopeDefsSG;
 }
 
 {-- An actual declaration of, not reference to, an enum. -}
 abstract production enumTypeExpr
 top::BaseTypeExpr ::= q::Qualifiers  def::EnumDecl
 {
-  propagate env, envScope, host, errors, globalDecls, functionDecls, defs, freeVariables, controlStmtContext;
+  propagate env, host, errors, globalDecls, functionDecls, defs, freeVariables, controlStmtContext;
   top.pp = ppConcat([terminate(space(), q.pps), def.pp ]);
   top.typerep = extType(^q, enumExtType(def));
   top.typeModifier = baseTypeExpr();
   top.hostDecls := [typeExprDecl(nilAttribute(), top.host)];
   q.typeToQualify = top.typerep;
+
+  def.envScope = top.envScope;
+
+  top.defsSG := def.defsSG; -- what to do with hostDecls here?
+  top.globalDefsSG := def.globalDefsSG;
+  top.functionScopeDefsSG := def.functionScopeDefsSG;
 }
 
 {-- Extension "new" types -}
@@ -323,13 +376,17 @@ top::BaseTypeExpr ::= q::Qualifiers  sub::ExtType
   top.hostDecls := [];  -- Shouldn't actually declare anything
   q.typeToQualify = top.typerep;
   sub.givenQualifiers = ^q;
+
+  top.defsSG := [];
+  top.globalDefsSG := [];
+  top.functionScopeDefsSG := [];
 }
 
 {-- A name, that needs to be looked up. -}
 abstract production typedefTypeExpr
 top::BaseTypeExpr ::= q::Qualifiers  name::Name
 {
-  propagate env, envScope, host, errors, globalDecls, functionDecls, defs, freeVariables, controlStmtContext;
+  propagate env, host, errors, globalDecls, functionDecls, defs, freeVariables, controlStmtContext;
   top.pp = ppConcat([terminate(space(), q.pps), name.pp ]);
 
   top.typerep =
@@ -347,6 +404,12 @@ top::BaseTypeExpr ::= q::Qualifiers  name::Name
     if name.valueItem.isItemType then []
     else [errFromOrigin(name, "'" ++ name.name ++ "' does not refer to a type.")];
   q.typeToQualify = top.typerep;
+
+  name.envScope = top.envScope;
+
+  top.defsSG := [];
+  top.globalDefsSG := [];
+  top.functionScopeDefsSG := [];
 }
 {--
  - GCC __attribute__ types
@@ -384,6 +447,10 @@ top::BaseTypeExpr ::= q::Qualifiers  wrapped::TypeName
                      text("_Atomic"), parens(wrapped.pp)]);
   top.typeModifier = baseTypeExpr();
   q.typeToQualify = top.typerep;
+
+  top.defsSG := wrapped.defsSG;
+  top.globalDefsSG := wrapped.globalDefsSG;
+  top.functionScopeDefsSG := wrapped.functionScopeDefsSG;
 }
 {-- GCC typeof type -}
 abstract production typeofTypeExpr
@@ -394,6 +461,10 @@ top::BaseTypeExpr ::= q::Qualifiers  e::ExprOrTypeName
   top.pp = ppConcat([text("__typeof__"), parens(e.pp)]);
   top.typeModifier = baseTypeExpr();
   q.typeToQualify = top.typerep;
+
+  top.defsSG := e.defsSG;
+  top.globalDefsSG := e.globalDefsSG;
+  top.functionScopeDefsSG := e.functionScopeDefsSG;
 }
 
 
@@ -404,7 +475,8 @@ top::BaseTypeExpr ::= q::Qualifiers  e::ExprOrTypeName
  -}
 tracked nonterminal TypeModifierExpr with env, envScope, typerep, lpp, rpp, host, modifiedBaseTypeExpr, hostDecls,
   isFunctionArrayTypeExpr, baseType, typeModifierIn, errors, globalDecls,
-  functionDecls, defs, freeVariables, controlStmtContext;
+  functionDecls, defs, freeVariables, controlStmtContext,
+  defsSG, globalDefsSG, functionScopeDefsSG;
 flowtype TypeModifierExpr = decorate {env, envScope, baseType, typeModifierIn, controlStmtContext},
   modifiedBaseTypeExpr {decorate}, hostDecls {decorate}, isFunctionArrayTypeExpr {};
 
@@ -433,6 +505,10 @@ top::TypeModifierExpr ::=
   top.host = top.typeModifierIn;
   top.modifiedBaseTypeExpr = nothing();
   top.typerep = top.baseType;
+
+  top.defsSG := [];
+  top.globalDefsSG := [];
+  top.functionScopeDefsSG := [];
 }
 
 {--
@@ -454,6 +530,10 @@ top::TypeModifierExpr ::= bty::BaseTypeExpr
   top.typerep = bty.typerep;
 
   bty.givenRefId = nothing();
+
+  top.defsSG := bty.defsSG;
+  top.globalDefsSG := bty.globalDefsSG;
+  top.functionScopeDefsSG := bty.functionScopeDefsSG;
 }
 
 
@@ -469,6 +549,10 @@ top::TypeModifierExpr ::= q::Qualifiers  target::TypeModifierExpr
   top.modifiedBaseTypeExpr = target.modifiedBaseTypeExpr;
   top.typerep = pointerType(^q, target.typerep);
   q.typeToQualify = top.typerep;
+
+  top.defsSG := target.defsSG;
+  top.globalDefsSG := target.globalDefsSG;
+  top.functionScopeDefsSG := target.functionScopeDefsSG;
 }
 
 {-- Arrays (constant, variable, etc) -}
@@ -495,6 +579,10 @@ top::TypeModifierExpr ::= element::TypeModifierExpr  indexQualifiers::Qualifiers
       | nothing() -> variableArrayType(size)
       end);
   indexQualifiers.typeToQualify = top.typerep;
+
+  top.defsSG := element.defsSG ++ size.defsSG;
+  top.globalDefsSG := element.globalDefsSG ++ size.globalDefsSG;
+  top.functionScopeDefsSG := element.functionScopeDefsSG ++ size.functionScopeDefsSG;
 }
 abstract production arrayTypeExprWithoutExpr
 top::TypeModifierExpr ::= element::TypeModifierExpr  indexQualifiers::Qualifiers  sizeModifier::ArraySizeModifier
@@ -512,6 +600,10 @@ top::TypeModifierExpr ::= element::TypeModifierExpr  indexQualifiers::Qualifiers
 
   top.typerep = arrayType(element.typerep, ^indexQualifiers, ^sizeModifier, incompleteArrayType());
   indexQualifiers.typeToQualify = top.typerep;
+
+  top.defsSG := element.defsSG;
+  top.globalDefsSG := element.globalDefsSG;
+  top.functionScopeDefsSG := element.functionScopeDefsSG;
 }
 
 {-- Functions (with or without args) -}
@@ -540,11 +632,15 @@ top::TypeModifierExpr ::= result::TypeModifierExpr  args::Parameters  variadic::
   result.envScope = top.envScope;
   
   args.env = openScopeEnv(top.env);
-  -- New SG node, LEX edge to top.envScope
-  args.envScope = newScopeLex(top.envScope, []);
   args.position = 0;
 
   q.typeToQualify = top.typerep;
+  
+  args.envScope = top.envScope;
+
+  top.defsSG := result.defsSG ++ args.defsSG;
+  top.globalDefsSG := result.globalDefsSG ++ args.globalDefsSG;
+  top.functionScopeDefsSG := result.functionScopeDefsSG ++ args.functionScopeDefsSG;
 }
 abstract production functionTypeExprWithoutArgs
 top::TypeModifierExpr ::= result::TypeModifierExpr  ids::[Name]  q::Qualifiers --fnquals::[SpecialSpecifier]
@@ -559,6 +655,10 @@ top::TypeModifierExpr ::= result::TypeModifierExpr  ids::[Name]  q::Qualifiers -
 
   top.typerep = functionType(result.typerep, noProtoFunctionType(), ^q);
   q.typeToQualify = top.typerep;
+
+  top.defsSG := result.defsSG;
+  top.globalDefsSG := result.globalDefsSG;
+  top.functionScopeDefsSG := result.functionScopeDefsSG;
 }
 {-- Parens -}
 abstract production parenTypeExpr
@@ -571,6 +671,10 @@ top::TypeModifierExpr ::= wrapped::TypeModifierExpr
   top.modifiedBaseTypeExpr = wrapped.modifiedBaseTypeExpr;
 
   top.typerep = noncanonicalType(parenType(wrapped.typerep));
+
+  top.defsSG := wrapped.defsSG;
+  top.globalDefsSG := wrapped.globalDefsSG;
+  top.functionScopeDefsSG := wrapped.functionScopeDefsSG;
 }
 
 inherited attribute appendedTypeNames :: TypeNames;
@@ -578,7 +682,7 @@ synthesized attribute appendedTypeNamesRes :: TypeNames;
 
 tracked nonterminal TypeNames with pps, host, env, envScope, typereps, count, errors, globalDecls,
   functionDecls, defs, freeVariables, appendedTypeNames,
-  appendedTypeNamesRes, controlStmtContext;
+  appendedTypeNamesRes, controlStmtContext, defsSG, globalDefsSG, functionScopeDefsSG;
 flowtype TypeNames = decorate {env, envScope, controlStmtContext},
   count {}, appendedTypeNamesRes {appendedTypeNames};
 
@@ -593,10 +697,14 @@ top::TypeNames ::= h::TypeName t::TypeNames
   top.appendedTypeNamesRes = consTypeName(^h, t.appendedTypeNamesRes);
 
   h.env = top.env;
-  h.envScope = top.envScope;
   t.env = addEnv(h.defs, h.env);
-  -- New SG node, LEX edge to h.envScope, define inhs using h.defs
-  t.envScope = newScopeLex(h.envScope, h.defs);
+
+  h.envScope = top.envScope;
+  t.envScope = newScopeLex(h.envScope, h.defsSG);
+
+  top.defsSG := h.defsSG ++ t.defsSG;
+  top.globalDefsSG := h.globalDefsSG ++ t.globalDefsSG;
+  top.functionScopeDefsSG := h.functionScopeDefsSG ++ t.functionScopeDefsSG;
 }
 
 abstract production nilTypeName
@@ -606,6 +714,10 @@ top::TypeNames ::=
   top.typereps = [];
   top.count = 0;
   top.appendedTypeNamesRes = top.appendedTypeNames;
+
+  top.defsSG := [];
+  top.globalDefsSG := [];
+  top.functionScopeDefsSG := [];
 }
 
 function appendTypeNames

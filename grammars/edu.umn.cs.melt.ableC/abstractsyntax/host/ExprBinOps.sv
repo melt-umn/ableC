@@ -7,13 +7,13 @@ top::Expr ::= lhs::Expr rhs::Expr
 
   propagate controlStmtContext;
   lhs.env = top.env;
-  lhs.envScope = top.envScope;
   rhs.env = addEnv(lhs.defs, lhs.env);
-  -- New SG node, LEX edge to lhs.envScope, define inhs using lhs.defs
-  rhs.envScope = newScopeLex(lhs.envScope, lhs.defs);
 
   local lType::Type = lhs.typerep;
   lType.otherType = rhs.typerep;
+
+  lhs.envScope = top.envScope;
+  rhs.envScope = top.envScope; -- ?
 
   forwards to fromMaybe(defaultEqExpr, lType.eqProd)(lhs, rhs);
 }
@@ -23,10 +23,11 @@ top::Expr ::= lhs::Expr rhs::Expr
 {
   propagate controlStmtContext;
   lhs.env = top.env;
-  lhs.envScope = top.envScope;
   rhs.env = addEnv(lhs.defs, lhs.env);
-  -- New SG node, LEX edge to lhs.envScope, define inhs using lhs.defs
-  rhs.envScope = newScopeLex(lhs.envScope, lhs.defs);
+  
+  lhs.envScope = top.envScope;
+  rhs.envScope = top.envScope; -- ?
+
   forwards to defaultEqExpr(lhs, rhs);
 }
 abstract production defaultEqExpr implements AssignOp
@@ -41,6 +42,11 @@ top::Expr ::= @lhs::Expr @rhs::Expr
     removeDefsFromNames(lhs.defs, rhs.freeVariables);
   top.typerep = lhs.typerep.defaultLvalueConversion;
   top.isLValue = false;
+
+  top.defsSG := []; -- ?
+  top.bindDefsSG := []; -- ?
+  top.globalDefsSG := lhs.globalDefsSG ++ rhs.globalDefsSG;
+  top.functionScopeDefsSG := lhs.functionScopeDefsSG ++ rhs.functionScopeDefsSG;
 }
 
 abstract production mulEqExpr
@@ -50,10 +56,10 @@ top::Expr ::= lhs::Expr rhs::Expr
 
   propagate controlStmtContext;
   lhs.env = top.env;
-  lhs.envScope = top.envScope;
   rhs.env = addEnv(lhs.defs, lhs.env);
-  -- New SG node, LEX edge to lhs.envScope, define inhs using lhs.defs
-  rhs.envScope = newScopeLex(lhs.envScope, lhs.defs);
+  
+  lhs.envScope = top.envScope;
+  rhs.envScope = top.envScope; -- ?
 
   local lType::Type = lhs.typerep;
   lType.otherType = rhs.typerep;
@@ -81,6 +87,11 @@ top::Expr ::= @lhs::Expr @rhs::Expr
     removeDefsFromNames(lhs.defs, rhs.freeVariables);
   top.typerep = lhs.typerep.defaultLvalueConversion;
   top.isLValue = false;
+
+  top.defsSG := []; -- ?
+  top.bindDefsSG := []; -- ?
+  top.globalDefsSG := lhs.globalDefsSG ++ rhs.globalDefsSG;
+  top.functionScopeDefsSG := lhs.functionScopeDefsSG ++ rhs.functionScopeDefsSG;
 }
 
 abstract production divEqExpr
@@ -90,10 +101,10 @@ top::Expr ::= lhs::Expr rhs::Expr
 
   propagate controlStmtContext;
   lhs.env = top.env;
-  lhs.envScope = top.envScope;
   rhs.env = addEnv(lhs.defs, lhs.env);
-  -- New SG node, LEX edge to lhs.envScope, define inhs using lhs.defs
-  rhs.envScope = newScopeLex(lhs.envScope, lhs.defs);
+  
+  lhs.envScope = top.envScope;
+  rhs.envScope = top.envScope; -- ?
 
   local lType::Type = lhs.typerep;
   lType.otherType = rhs.typerep;
@@ -121,6 +132,11 @@ top::Expr ::= @lhs::Expr @rhs::Expr
     removeDefsFromNames(lhs.defs, rhs.freeVariables);
   top.typerep = lhs.typerep.defaultLvalueConversion;
   top.isLValue = false;
+
+  top.defsSG := []; -- ?
+  top.bindDefsSG := []; -- ?
+  top.globalDefsSG := lhs.globalDefsSG ++ rhs.globalDefsSG;
+  top.functionScopeDefsSG := lhs.functionScopeDefsSG ++ rhs.functionScopeDefsSG;
 }
 abstract production modEqExpr
 top::Expr ::= lhs::Expr rhs::Expr
@@ -129,10 +145,10 @@ top::Expr ::= lhs::Expr rhs::Expr
 
   propagate controlStmtContext;
   lhs.env = top.env;
-  lhs.envScope = top.envScope;
   rhs.env = addEnv(lhs.defs, lhs.env);
-  -- New SG node, LEX edge to lhs.envScope, define inhs using lhs.defs
-  rhs.envScope = newScopeLex(lhs.envScope, lhs.defs);
+  
+  lhs.envScope = top.envScope;
+  rhs.envScope = top.envScope; -- ?
 
   local lType::Type = lhs.typerep;
   lType.otherType = rhs.typerep;
@@ -160,6 +176,11 @@ top::Expr ::= @lhs::Expr @rhs::Expr
     removeDefsFromNames(lhs.defs, rhs.freeVariables);
   top.typerep = lhs.typerep.defaultLvalueConversion;
   top.isLValue = false;
+
+  top.defsSG := []; -- ?
+  top.bindDefsSG := []; -- ?
+  top.globalDefsSG := lhs.globalDefsSG ++ rhs.globalDefsSG;
+  top.functionScopeDefsSG := lhs.functionScopeDefsSG ++ rhs.functionScopeDefsSG;
 }
 
 abstract production addEqExpr
@@ -169,10 +190,10 @@ top::Expr ::= lhs::Expr rhs::Expr
 
   propagate controlStmtContext;
   lhs.env = top.env;
-  lhs.envScope = top.envScope;
   rhs.env = addEnv(lhs.defs, lhs.env);
-  -- New SG node, LEX edge to lhs.envScope, define inhs using lhs.defs
-  rhs.envScope = newScopeLex(lhs.envScope, lhs.defs);
+  
+  lhs.envScope = top.envScope;
+  rhs.envScope = top.envScope; -- ?
 
   local lType::Type = lhs.typerep;
   lType.otherType = rhs.typerep;
@@ -200,6 +221,11 @@ top::Expr ::= @lhs::Expr @rhs::Expr
     removeDefsFromNames(lhs.defs, rhs.freeVariables);
   top.typerep = lhs.typerep.defaultLvalueConversion;
   top.isLValue = false;
+
+  top.defsSG := []; -- ?
+  top.bindDefsSG := []; -- ?
+  top.globalDefsSG := lhs.globalDefsSG ++ rhs.globalDefsSG;
+  top.functionScopeDefsSG := lhs.functionScopeDefsSG ++ rhs.functionScopeDefsSG;
 }
 
 abstract production subEqExpr
@@ -209,10 +235,10 @@ top::Expr ::= lhs::Expr rhs::Expr
 
   propagate controlStmtContext;
   lhs.env = top.env;
-  lhs.envScope = top.envScope;
   rhs.env = addEnv(lhs.defs, lhs.env);
-  -- New SG node, LEX edge to lhs.envScope, define inhs using lhs.defs
-  rhs.envScope = newScopeLex(lhs.envScope, lhs.defs);
+  
+  lhs.envScope = top.envScope;
+  rhs.envScope = top.envScope; -- ?
 
   local lType::Type = lhs.typerep;
   lType.otherType = rhs.typerep;
@@ -240,6 +266,11 @@ top::Expr ::= @lhs::Expr @rhs::Expr
     removeDefsFromNames(lhs.defs, rhs.freeVariables);
   top.typerep = lhs.typerep.defaultLvalueConversion;
   top.isLValue = false;
+
+  top.defsSG := []; -- ?
+  top.bindDefsSG := []; -- ?
+  top.globalDefsSG := lhs.globalDefsSG ++ rhs.globalDefsSG;
+  top.functionScopeDefsSG := lhs.functionScopeDefsSG ++ rhs.functionScopeDefsSG;
 }
 
 abstract production lshEqExpr
@@ -249,10 +280,10 @@ top::Expr ::= lhs::Expr rhs::Expr
 
   propagate controlStmtContext;
   lhs.env = top.env;
-  lhs.envScope = top.envScope;
   rhs.env = addEnv(lhs.defs, lhs.env);
-  -- New SG node, LEX edge to lhs.envScope, define inhs using lhs.defs
-  rhs.envScope = newScopeLex(lhs.envScope, lhs.defs);
+  
+  lhs.envScope = top.envScope;
+  rhs.envScope = top.envScope; -- ?
 
   local lType::Type = lhs.typerep;
   lType.otherType = rhs.typerep;
@@ -280,6 +311,11 @@ top::Expr ::= @lhs::Expr @rhs::Expr
     removeDefsFromNames(lhs.defs, rhs.freeVariables);
   top.typerep = lhs.typerep.defaultLvalueConversion;
   top.isLValue = false;
+
+  top.defsSG := []; -- ?
+  top.bindDefsSG := []; -- ?
+  top.globalDefsSG := lhs.globalDefsSG ++ rhs.globalDefsSG;
+  top.functionScopeDefsSG := lhs.functionScopeDefsSG ++ rhs.functionScopeDefsSG;
 }
 
 abstract production rshEqExpr
@@ -289,10 +325,10 @@ top::Expr ::= lhs::Expr rhs::Expr
 
   propagate controlStmtContext;
   lhs.env = top.env;
-  lhs.envScope = top.envScope;
   rhs.env = addEnv(lhs.defs, lhs.env);
-  -- New SG node, LEX edge to lhs.envScope, define inhs using lhs.defs
-  rhs.envScope = newScopeLex(lhs.envScope, lhs.defs);
+  
+  lhs.envScope = top.envScope;
+  rhs.envScope = top.envScope; -- ?
 
   local lType::Type = lhs.typerep;
   lType.otherType = rhs.typerep;
@@ -320,6 +356,11 @@ top::Expr ::= @lhs::Expr @rhs::Expr
     removeDefsFromNames(lhs.defs, rhs.freeVariables);
   top.typerep = lhs.typerep.defaultLvalueConversion;
   top.isLValue = false;
+
+  top.defsSG := []; -- ?
+  top.bindDefsSG := []; -- ?
+  top.globalDefsSG := lhs.globalDefsSG ++ rhs.globalDefsSG;
+  top.functionScopeDefsSG := lhs.functionScopeDefsSG ++ rhs.functionScopeDefsSG;
 }
 
 abstract production andEqExpr
@@ -329,10 +370,10 @@ top::Expr ::= lhs::Expr rhs::Expr
 
   propagate controlStmtContext;
   lhs.env = top.env;
-  lhs.envScope = top.envScope;
   rhs.env = addEnv(lhs.defs, lhs.env);
-  -- New SG node, LEX edge to lhs.envScope, define inhs using lhs.defs
-  rhs.envScope = newScopeLex(lhs.envScope, lhs.defs);
+  
+  lhs.envScope = top.envScope;
+  rhs.envScope = top.envScope; -- ?
 
   local lType::Type = lhs.typerep;
   lType.otherType = rhs.typerep;
@@ -360,6 +401,11 @@ top::Expr ::= @lhs::Expr @rhs::Expr
     removeDefsFromNames(lhs.defs, rhs.freeVariables);
   top.typerep = lhs.typerep.defaultLvalueConversion;
   top.isLValue = false;
+
+  top.defsSG := []; -- ?
+  top.bindDefsSG := []; -- ?
+  top.globalDefsSG := lhs.globalDefsSG ++ rhs.globalDefsSG;
+  top.functionScopeDefsSG := lhs.functionScopeDefsSG ++ rhs.functionScopeDefsSG;
 }
 
 abstract production xorEqExpr
@@ -369,10 +415,10 @@ top::Expr ::= lhs::Expr rhs::Expr
 
   propagate controlStmtContext;
   lhs.env = top.env;
-  lhs.envScope = top.envScope;
   rhs.env = addEnv(lhs.defs, lhs.env);
-  -- New SG node, LEX edge to lhs.envScope, define inhs using lhs.defs
-  rhs.envScope = newScopeLex(lhs.envScope, lhs.defs);
+  
+  lhs.envScope = top.envScope;
+  rhs.envScope = top.envScope; -- ?
 
   local lType::Type = lhs.typerep;
   lType.otherType = rhs.typerep;
@@ -400,6 +446,11 @@ top::Expr ::= @lhs::Expr @rhs::Expr
     removeDefsFromNames(lhs.defs, rhs.freeVariables);
   top.typerep = lhs.typerep.defaultLvalueConversion;
   top.isLValue = false;
+
+  top.defsSG := []; -- ?
+  top.bindDefsSG := []; -- ?
+  top.globalDefsSG := lhs.globalDefsSG ++ rhs.globalDefsSG;
+  top.functionScopeDefsSG := lhs.functionScopeDefsSG ++ rhs.functionScopeDefsSG;
 }
 
 abstract production orEqExpr
@@ -409,10 +460,10 @@ top::Expr ::= lhs::Expr rhs::Expr
 
   propagate controlStmtContext;
   lhs.env = top.env;
-  lhs.envScope = top.envScope;
   rhs.env = addEnv(lhs.defs, lhs.env);
-  -- New SG node, LEX edge to lhs.envScope, define inhs using lhs.defs
-  rhs.envScope = newScopeLex(lhs.envScope, lhs.defs);
+  
+  lhs.envScope = top.envScope;
+  rhs.envScope = top.envScope; -- ?
 
   local lType::Type = lhs.typerep;
   lType.otherType = rhs.typerep;
@@ -440,6 +491,11 @@ top::Expr ::= @lhs::Expr @rhs::Expr
     removeDefsFromNames(lhs.defs, rhs.freeVariables);
   top.typerep = lhs.typerep.defaultLvalueConversion;
   top.isLValue = false;
+
+  top.defsSG := []; -- ?
+  top.bindDefsSG := []; -- ?
+  top.globalDefsSG := lhs.globalDefsSG ++ rhs.globalDefsSG;
+  top.functionScopeDefsSG := lhs.functionScopeDefsSG ++ rhs.functionScopeDefsSG;
 }
 
 fun assignErrors [Message] ::= lhs::Decorated Expr  rhs::Decorated Expr =
@@ -470,10 +526,10 @@ top::Expr ::= lhs::Expr rhs::Expr
 
   propagate controlStmtContext;
   lhs.env = top.env;
-  lhs.envScope = top.envScope;
   rhs.env = addEnv(lhs.defs, lhs.env);
-  -- New SG node, LEX edge to lhs.envScope, define inhs using lhs.defs
-  rhs.envScope = newScopeLex(lhs.envScope, lhs.defs);
+  
+  lhs.envScope = top.envScope;
+  rhs.envScope = top.envScope; -- ?
 
   local lType::Type = lhs.typerep;
   lType.otherType = rhs.typerep;
@@ -496,6 +552,11 @@ top::Expr ::= @lhs::Expr @rhs::Expr
   top.isLValue = false;
   top.integerConstantValue =
     if lhs.integerConstantValue != 0 && rhs.integerConstantValue != 0 then 1 else 0;
+
+  top.defsSG := []; -- ?
+  top.bindDefsSG := []; -- ?
+  top.globalDefsSG := lhs.globalDefsSG ++ rhs.globalDefsSG;
+  top.functionScopeDefsSG := lhs.functionScopeDefsSG ++ rhs.functionScopeDefsSG;
 }
 
 abstract production orExpr
@@ -505,10 +566,10 @@ top::Expr ::= lhs::Expr rhs::Expr
 
   propagate controlStmtContext;
   lhs.env = top.env;
-  lhs.envScope = top.envScope;
   rhs.env = addEnv(lhs.defs, lhs.env);
-  -- New SG node, LEX edge to lhs.envScope, define inhs using lhs.defs
-  rhs.envScope = newScopeLex(lhs.envScope, lhs.defs);
+  
+  lhs.envScope = top.envScope;
+  rhs.envScope = top.envScope; -- ?
 
   local lType::Type = lhs.typerep;
   lType.otherType = rhs.typerep;
@@ -531,6 +592,11 @@ top::Expr ::= @lhs::Expr @rhs::Expr
   top.isLValue = false;
   top.integerConstantValue =
     if lhs.integerConstantValue != 0 || rhs.integerConstantValue != 0 then 1 else 0;
+
+  top.defsSG := []; -- ?
+  top.bindDefsSG := []; -- ?
+  top.globalDefsSG := lhs.globalDefsSG ++ rhs.globalDefsSG;
+  top.functionScopeDefsSG := lhs.functionScopeDefsSG ++ rhs.functionScopeDefsSG;
 }
 
 abstract production andBitExpr
@@ -540,10 +606,10 @@ top::Expr ::= lhs::Expr rhs::Expr
 
   propagate controlStmtContext;
   lhs.env = top.env;
-  lhs.envScope = top.envScope;
   rhs.env = addEnv(lhs.defs, lhs.env);
-  -- New SG node, LEX edge to lhs.envScope, define inhs using lhs.defs
-  rhs.envScope = newScopeLex(lhs.envScope, lhs.defs);
+  
+  lhs.envScope = top.envScope;
+  rhs.envScope = top.envScope; -- ?
 
   local lType::Type = lhs.typerep;
   lType.otherType = rhs.typerep;
@@ -568,6 +634,11 @@ top::Expr ::= @lhs::Expr @rhs::Expr
       zipWithPad(\ a::Boolean b::Boolean -> a && b, false,
         toBits(lhs.integerConstantValue),
         toBits(rhs.integerConstantValue)));
+
+  top.defsSG := []; -- ?
+  top.bindDefsSG := []; -- ?
+  top.globalDefsSG := lhs.globalDefsSG ++ rhs.globalDefsSG;
+  top.functionScopeDefsSG := lhs.functionScopeDefsSG ++ rhs.functionScopeDefsSG;
 }
 
 abstract production orBitExpr
@@ -577,10 +648,10 @@ top::Expr ::= lhs::Expr rhs::Expr
 
   propagate controlStmtContext;
   lhs.env = top.env;
-  lhs.envScope = top.envScope;
   rhs.env = addEnv(lhs.defs, lhs.env);
-  -- New SG node, LEX edge to lhs.envScope, define inhs using lhs.defs
-  rhs.envScope = newScopeLex(lhs.envScope, lhs.defs);
+  
+  lhs.envScope = top.envScope;
+  rhs.envScope = top.envScope; -- ?
 
   local lType::Type = lhs.typerep;
   lType.otherType = rhs.typerep;
@@ -605,6 +676,11 @@ top::Expr ::= @lhs::Expr @rhs::Expr
       zipWithPad(\ a::Boolean b::Boolean -> a || b, false,
         toBits(lhs.integerConstantValue),
         toBits(rhs.integerConstantValue)));
+
+  top.defsSG := []; -- ?
+  top.bindDefsSG := []; -- ?
+  top.globalDefsSG := lhs.globalDefsSG ++ rhs.globalDefsSG;
+  top.functionScopeDefsSG := lhs.functionScopeDefsSG ++ rhs.functionScopeDefsSG;
 }
 
 abstract production xorExpr
@@ -614,10 +690,10 @@ top::Expr ::= lhs::Expr rhs::Expr
 
   propagate controlStmtContext;
   lhs.env = top.env;
-  lhs.envScope = top.envScope;
   rhs.env = addEnv(lhs.defs, lhs.env);
-  -- New SG node, LEX edge to lhs.envScope, define inhs using lhs.defs
-  rhs.envScope = newScopeLex(lhs.envScope, lhs.defs);
+  
+  lhs.envScope = top.envScope;
+  rhs.envScope = top.envScope; -- ?
 
   local lType::Type = lhs.typerep;
   lType.otherType = rhs.typerep;
@@ -642,6 +718,11 @@ top::Expr ::= @lhs::Expr @rhs::Expr
       zipWithPad(\ a::Boolean b::Boolean -> (a && !b) || (!a && b), false,
         toBits(lhs.integerConstantValue),
         toBits(rhs.integerConstantValue)));
+
+  top.defsSG := []; -- ?
+  top.bindDefsSG := []; -- ?
+  top.globalDefsSG := lhs.globalDefsSG ++ rhs.globalDefsSG;
+  top.functionScopeDefsSG := lhs.functionScopeDefsSG ++ rhs.functionScopeDefsSG;
 }
 
 abstract production lshExpr
@@ -651,10 +732,10 @@ top::Expr ::= lhs::Expr rhs::Expr
   
   propagate controlStmtContext;
   lhs.env = top.env;
-  lhs.envScope = top.envScope;
   rhs.env = addEnv(lhs.defs, lhs.env);
-  -- New SG node, LEX edge to lhs.envScope, define inhs using lhs.defs
-  rhs.envScope = newScopeLex(lhs.envScope, lhs.defs);
+  
+  lhs.envScope = top.envScope;
+  rhs.envScope = top.envScope; -- ?
 
   local lType::Type = lhs.typerep;
   lType.otherType = rhs.typerep;
@@ -677,6 +758,11 @@ top::Expr ::= @lhs::Expr @rhs::Expr
   top.isLValue = false;
   top.integerConstantValue =
     foldr(\ Unit i::Integer -> i * 2, lhs.integerConstantValue, repeat(unit(), rhs.integerConstantValue));
+
+  top.defsSG := []; -- ?
+  top.bindDefsSG := []; -- ?
+  top.globalDefsSG := lhs.globalDefsSG ++ rhs.globalDefsSG;
+  top.functionScopeDefsSG := lhs.functionScopeDefsSG ++ rhs.functionScopeDefsSG;
 }
 
 abstract production rshExpr
@@ -686,10 +772,10 @@ top::Expr ::= lhs::Expr rhs::Expr
   
   propagate controlStmtContext;
   lhs.env = top.env;
-  lhs.envScope = top.envScope;
   rhs.env = addEnv(lhs.defs, lhs.env);
-  -- New SG node, LEX edge to lhs.envScope, define inhs using lhs.defs
-  rhs.envScope = newScopeLex(lhs.envScope, lhs.defs);
+  
+  lhs.envScope = top.envScope;
+  rhs.envScope = top.envScope; -- ?
 
   local lType::Type = lhs.typerep;
   lType.otherType = rhs.typerep;
@@ -712,6 +798,11 @@ top::Expr ::= @lhs::Expr @rhs::Expr
   top.isLValue = false;
   top.integerConstantValue =
     foldr(\ Unit i::Integer -> i / 2, lhs.integerConstantValue, repeat(unit(), rhs.integerConstantValue));
+
+  top.defsSG := []; -- ?
+  top.bindDefsSG := []; -- ?
+  top.globalDefsSG := lhs.globalDefsSG ++ rhs.globalDefsSG;
+  top.functionScopeDefsSG := lhs.functionScopeDefsSG ++ rhs.functionScopeDefsSG;
 }
 
 abstract production equalsExpr
@@ -721,10 +812,10 @@ top::Expr ::= lhs::Expr rhs::Expr
 
   propagate controlStmtContext;
   lhs.env = top.env;
-  lhs.envScope = top.envScope;
   rhs.env = addEnv(lhs.defs, lhs.env);
-  -- New SG node, LEX edge to lhs.envScope, define inhs using lhs.defs
-  rhs.envScope = newScopeLex(lhs.envScope, lhs.defs);
+  
+  lhs.envScope = top.envScope;
+  rhs.envScope = top.envScope; -- ?
 
   local lType::Type = lhs.typerep;
   lType.otherType = rhs.typerep;
@@ -747,6 +838,11 @@ top::Expr ::= @lhs::Expr @rhs::Expr
   top.isLValue = false;
   top.integerConstantValue =
     if lhs.integerConstantValue == rhs.integerConstantValue then 1 else 0;
+
+  top.defsSG := []; -- ?
+  top.bindDefsSG := []; -- ?
+  top.globalDefsSG := lhs.globalDefsSG ++ rhs.globalDefsSG;
+  top.functionScopeDefsSG := lhs.functionScopeDefsSG ++ rhs.functionScopeDefsSG;
 }
 
 abstract production notEqualsExpr
@@ -756,10 +852,10 @@ top::Expr ::= lhs::Expr rhs::Expr
 
   propagate controlStmtContext;
   lhs.env = top.env;
-  lhs.envScope = top.envScope;
   rhs.env = addEnv(lhs.defs, lhs.env);
-  -- New SG node, LEX edge to lhs.envScope, define inhs using lhs.defs
-  rhs.envScope = newScopeLex(lhs.envScope, lhs.defs);
+  
+  lhs.envScope = top.envScope;
+  rhs.envScope = top.envScope; -- ?
 
   local lType::Type = lhs.typerep;
   lType.otherType = rhs.typerep;
@@ -788,6 +884,11 @@ top::Expr ::= @lhs::Expr @rhs::Expr
   top.isLValue = false;
   top.integerConstantValue =
     if lhs.integerConstantValue != rhs.integerConstantValue then 1 else 0;
+
+  top.defsSG := []; -- ?
+  top.bindDefsSG := []; -- ?
+  top.globalDefsSG := lhs.globalDefsSG ++ rhs.globalDefsSG;
+  top.functionScopeDefsSG := lhs.functionScopeDefsSG ++ rhs.functionScopeDefsSG;
 }
 abstract production expandNotEqualsExpr implements BinaryOp
 top::Expr ::= @lhs::Expr @rhs::Expr
@@ -802,10 +903,10 @@ top::Expr ::= lhs::Expr rhs::Expr
 
   propagate controlStmtContext;
   lhs.env = top.env;
-  lhs.envScope = top.envScope;
   rhs.env = addEnv(lhs.defs, lhs.env);
-  -- New SG node, LEX edge to lhs.envScope, define inhs using lhs.defs
-  rhs.envScope = newScopeLex(lhs.envScope, lhs.defs);
+  
+  lhs.envScope = top.envScope;
+  rhs.envScope = top.envScope; -- ?
 
   local lType::Type = lhs.typerep;
   lType.otherType = rhs.typerep;
@@ -828,6 +929,11 @@ top::Expr ::= @lhs::Expr @rhs::Expr
   top.isLValue = false;
   top.integerConstantValue =
     if lhs.integerConstantValue > rhs.integerConstantValue then 1 else 0;
+
+  top.defsSG := []; -- ?
+  top.bindDefsSG := []; -- ?
+  top.globalDefsSG := lhs.globalDefsSG ++ rhs.globalDefsSG;
+  top.functionScopeDefsSG := lhs.functionScopeDefsSG ++ rhs.functionScopeDefsSG;
 }
 
 abstract production ltExpr
@@ -837,10 +943,10 @@ top::Expr ::= lhs::Expr rhs::Expr
 
   propagate controlStmtContext;
   lhs.env = top.env;
-  lhs.envScope = top.envScope;
   rhs.env = addEnv(lhs.defs, lhs.env);
-  -- New SG node, LEX edge to lhs.envScope, define inhs using lhs.defs
-  rhs.envScope = newScopeLex(lhs.envScope, lhs.defs);
+  
+  lhs.envScope = top.envScope;
+  rhs.envScope = top.envScope; -- ?
 
   local lType::Type = lhs.typerep;
   lType.otherType = rhs.typerep;
@@ -863,6 +969,11 @@ top::Expr ::= @lhs::Expr @rhs::Expr
   top.isLValue = false;
   top.integerConstantValue =
     if lhs.integerConstantValue < rhs.integerConstantValue then 1 else 0;
+
+  top.defsSG := []; -- ?
+  top.bindDefsSG := []; -- ?
+  top.globalDefsSG := lhs.globalDefsSG ++ rhs.globalDefsSG;
+  top.functionScopeDefsSG := lhs.functionScopeDefsSG ++ rhs.functionScopeDefsSG;
 }
 
 abstract production gteExpr
@@ -872,10 +983,10 @@ top::Expr ::= lhs::Expr rhs::Expr
 
   propagate controlStmtContext;
   lhs.env = top.env;
-  lhs.envScope = top.envScope;
   rhs.env = addEnv(lhs.defs, lhs.env);
-  -- New SG node, LEX edge to lhs.envScope, define inhs using lhs.defs
-  rhs.envScope = newScopeLex(lhs.envScope, lhs.defs);
+  
+  lhs.envScope = top.envScope;
+  rhs.envScope = top.envScope; -- ?
 
   local lType::Type = lhs.typerep;
   lType.otherType = rhs.typerep;
@@ -898,6 +1009,11 @@ top::Expr ::= @lhs::Expr @rhs::Expr
   top.isLValue = false;
   top.integerConstantValue =
     if lhs.integerConstantValue >= rhs.integerConstantValue then 1 else 0;
+
+  top.defsSG := []; -- ?
+  top.bindDefsSG := []; -- ?
+  top.globalDefsSG := lhs.globalDefsSG ++ rhs.globalDefsSG;
+  top.functionScopeDefsSG := lhs.functionScopeDefsSG ++ rhs.functionScopeDefsSG;
 }
 
 abstract production lteExpr
@@ -907,10 +1023,10 @@ top::Expr ::= lhs::Expr rhs::Expr
 
   propagate controlStmtContext;
   lhs.env = top.env;
-  lhs.envScope = top.envScope;
   rhs.env = addEnv(lhs.defs, lhs.env);
-  -- New SG node, LEX edge to lhs.envScope, define inhs using lhs.defs
-  rhs.envScope = newScopeLex(lhs.envScope, lhs.defs);
+  
+  lhs.envScope = top.envScope;
+  rhs.envScope = top.envScope; -- ?
 
   local lType::Type = lhs.typerep;
   lType.otherType = rhs.typerep;
@@ -933,6 +1049,11 @@ top::Expr ::= @lhs::Expr @rhs::Expr
   top.isLValue = false;
   top.integerConstantValue =
     if lhs.integerConstantValue <= rhs.integerConstantValue then 1 else 0;
+
+  top.defsSG := []; -- ?
+  top.bindDefsSG := []; -- ?
+  top.globalDefsSG := lhs.globalDefsSG ++ rhs.globalDefsSG;
+  top.functionScopeDefsSG := lhs.functionScopeDefsSG ++ rhs.functionScopeDefsSG;
 }
 
 abstract production addExpr
@@ -942,10 +1063,10 @@ top::Expr ::= lhs::Expr rhs::Expr
 
   propagate controlStmtContext;
   lhs.env = top.env;
-  lhs.envScope = top.envScope;
   rhs.env = addEnv(lhs.defs, lhs.env);
-  -- New SG node, LEX edge to lhs.envScope, define inhs using lhs.defs
-  rhs.envScope = newScopeLex(lhs.envScope, lhs.defs);
+  
+  lhs.envScope = top.envScope;
+  rhs.envScope = top.envScope; -- ?
 
   local lType::Type = lhs.typerep;
   lType.otherType = rhs.typerep;
@@ -968,6 +1089,11 @@ top::Expr ::= @lhs::Expr @rhs::Expr
   top.isLValue = false;
   top.integerConstantValue =
     lhs.integerConstantValue + rhs.integerConstantValue;
+
+  top.defsSG := []; -- ?
+  top.bindDefsSG := []; -- ?
+  top.globalDefsSG := lhs.globalDefsSG ++ rhs.globalDefsSG;
+  top.functionScopeDefsSG := lhs.functionScopeDefsSG ++ rhs.functionScopeDefsSG;
 }
 
 abstract production subExpr
@@ -977,10 +1103,10 @@ top::Expr ::= lhs::Expr rhs::Expr
 
   propagate controlStmtContext;
   lhs.env = top.env;
-  lhs.envScope = top.envScope;
   rhs.env = addEnv(lhs.defs, lhs.env);
-  -- New SG node, LEX edge to lhs.envScope, define inhs using lhs.defs
-  rhs.envScope = newScopeLex(lhs.envScope, lhs.defs);
+  
+  lhs.envScope = top.envScope;
+  rhs.envScope = top.envScope; -- ?
 
   local lType::Type = lhs.typerep;
   lType.otherType = rhs.typerep;
@@ -1003,6 +1129,11 @@ top::Expr ::= @lhs::Expr @rhs::Expr
   top.isLValue = false;
   top.integerConstantValue =
     lhs.integerConstantValue - rhs.integerConstantValue;
+
+  top.defsSG := []; -- ?
+  top.bindDefsSG := []; -- ?
+  top.globalDefsSG := lhs.globalDefsSG ++ rhs.globalDefsSG;
+  top.functionScopeDefsSG := lhs.functionScopeDefsSG ++ rhs.functionScopeDefsSG;
 }
 
 abstract production mulExpr
@@ -1012,10 +1143,10 @@ top::Expr ::= lhs::Expr rhs::Expr
 
   propagate controlStmtContext;
   lhs.env = top.env;
-  lhs.envScope = top.envScope;
   rhs.env = addEnv(lhs.defs, lhs.env);
-  -- New SG node, LEX edge to lhs.envScope, define inhs using lhs.defs
-  rhs.envScope = newScopeLex(lhs.envScope, lhs.defs);
+  
+  lhs.envScope = top.envScope;
+  rhs.envScope = top.envScope; -- ?
 
   local lType::Type = lhs.typerep;
   lType.otherType = rhs.typerep;
@@ -1038,6 +1169,11 @@ top::Expr ::= @lhs::Expr @rhs::Expr
   top.isLValue = false;
   top.integerConstantValue =
     lhs.integerConstantValue * rhs.integerConstantValue;
+
+  top.defsSG := []; -- ?
+  top.bindDefsSG := []; -- ?
+  top.globalDefsSG := lhs.globalDefsSG ++ rhs.globalDefsSG;
+  top.functionScopeDefsSG := lhs.functionScopeDefsSG ++ rhs.functionScopeDefsSG;
 }
 
 abstract production divExpr
@@ -1047,10 +1183,10 @@ top::Expr ::= lhs::Expr rhs::Expr
 
   propagate controlStmtContext;
   lhs.env = top.env;
-  lhs.envScope = top.envScope;
   rhs.env = addEnv(lhs.defs, lhs.env);
-  -- New SG node, LEX edge to lhs.envScope, define inhs using lhs.defs
-  rhs.envScope = newScopeLex(lhs.envScope, lhs.defs);
+  
+  lhs.envScope = top.envScope;
+  rhs.envScope = top.envScope; -- ?
 
   local lType::Type = lhs.typerep;
   lType.otherType = rhs.typerep;
@@ -1073,6 +1209,11 @@ top::Expr ::= @lhs::Expr @rhs::Expr
   top.isLValue = false;
   top.integerConstantValue =
     lhs.integerConstantValue / rhs.integerConstantValue;
+
+  top.defsSG := []; -- ?
+  top.bindDefsSG := []; -- ?
+  top.globalDefsSG := lhs.globalDefsSG ++ rhs.globalDefsSG;
+  top.functionScopeDefsSG := lhs.functionScopeDefsSG ++ rhs.functionScopeDefsSG;
 }
 
 abstract production modExpr
@@ -1082,10 +1223,10 @@ top::Expr ::= lhs::Expr rhs::Expr
 
   propagate controlStmtContext;
   lhs.env = top.env;
-  lhs.envScope = top.envScope;
   rhs.env = addEnv(lhs.defs, lhs.env);
-  -- New SG node, LEX edge to lhs.envScope, define inhs using lhs.defs
-  rhs.envScope = newScopeLex(lhs.envScope, lhs.defs);
+  
+  lhs.envScope = top.envScope;
+  rhs.envScope = top.envScope; -- ?
 
   local lType::Type = lhs.typerep;
   lType.otherType = rhs.typerep;
@@ -1108,6 +1249,11 @@ top::Expr ::= @lhs::Expr @rhs::Expr
   top.isLValue = false;
   top.integerConstantValue =
     lhs.integerConstantValue % rhs.integerConstantValue;
+
+  top.defsSG := []; -- ?
+  top.bindDefsSG := []; -- ?
+  top.globalDefsSG := lhs.globalDefsSG ++ rhs.globalDefsSG;
+  top.functionScopeDefsSG := lhs.functionScopeDefsSG ++ rhs.functionScopeDefsSG;
 }
 
 abstract production commaExpr
@@ -1120,11 +1266,16 @@ top::Expr ::= lhs::Expr rhs::Expr
     removeDefsFromNames(lhs.defs, rhs.freeVariables);
   top.typerep = rhs.typerep;
   lhs.env = top.env;
-  lhs.envScope = top.envScope;
   rhs.env = addEnv(lhs.defs, lhs.env);
-  -- New SG node, LEX edge to lhs.envScope, define inhs using lhs.defs
-  rhs.envScope = newScopeLex(lhs.envScope, lhs.defs);
+  
+  lhs.envScope = top.envScope;
+  rhs.envScope = top.envScope; -- ?
   top.isLValue = false;
+
+  top.defsSG := []; -- ?
+  top.bindDefsSG := []; -- ?
+  top.globalDefsSG := lhs.globalDefsSG ++ rhs.globalDefsSG;
+  top.functionScopeDefsSG := lhs.functionScopeDefsSG ++ rhs.functionScopeDefsSG;
 }
 
 -- These are little-endian

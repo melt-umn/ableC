@@ -12,6 +12,12 @@ inherited attribute miscsSG::Contribs<MiscItem> occurs on SGNode;
 inherited attribute refIdsSG::Contribs<RefIdItem> occurs on SGNode;
 inherited attribute defersSG::Contribs<Decl> occurs on SGNode;
 
+-- don't propagate these for now
+monoid attribute globalDefsSG::[Def];
+monoid attribute functionScopeDefsSG::[Def];
+monoid attribute defsSG::[Def];
+monoid attribute bindDefsSG::[Def];
+
 -- mimics `env` attribute, but passing down 1 scope graph node instead of a list
 -- of different scoping structures for each namespace
 -- currently won't be demanded

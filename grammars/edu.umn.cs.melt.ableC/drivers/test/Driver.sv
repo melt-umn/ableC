@@ -35,7 +35,7 @@ IO<Boolean> ::=
       decorate abs:compilation(result.parseTree.ast) with { env = emptyEnv(); };
     -}
     let comp :: Decorated abs:Compilation =
-      decCompilation(result, []);
+      decCompilation(result);
     unless(null(comp.errors),
       fail(messagesToString(comp.errors) ++ "\n"));
     lift(writeFile(ppFileName, show(80, comp.abs:finalPP)));
@@ -72,10 +72,12 @@ Summary:
 }
 
 function decCompilation
-Decorated abs:Compilation ::= pr::ParseResult<cst:Root> xcArgs::[String]
+Decorated abs:Compilation ::= pr::ParseResult<cst:Root>
 {
   local r::abs:Compilation = abs:compilation(pr.parseTree.ast);
-  r.env = addEnv( map(xcArgDef, xcArgs) , emptyEnv() );
-  r.envScope = newScopeGlob(r.defs);
+  r.env = emptyEnv();
+  r.envScope = newScopeGlob([]); -- TODO prev. abs:globalDeclsDefs(r.abs:globalDecls));
   return r;
 }
+
+fun xcArgDef Def ::= arg::String = miscDef(arg,emptyMiscItem());

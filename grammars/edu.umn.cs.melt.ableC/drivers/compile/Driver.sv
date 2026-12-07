@@ -133,7 +133,7 @@ Decorated abs:Compilation ::= pr::ParseResult<cst:Root> xcArgs::[String]
 {
   local r::abs:Compilation = abs:compilation(pr.parseTree.ast);
   r.env = addEnv( map(xcArgDef, xcArgs) , emptyEnv() );
-  r.envScope = newScopeGlob(r.defs);
+  r.envScope = newScopeGlob(r.globalDefsSG ++ r.defsSG ++ map(xcArgDef, xcArgs));
   return r;
 }
 
