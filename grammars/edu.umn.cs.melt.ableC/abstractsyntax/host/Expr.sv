@@ -110,6 +110,11 @@ top::Expr ::= id::Name
   top.pp = id.pp;
 
   forwards to id.valueItem.directRefHandler(^id);
+
+  top.defsSG := [];
+  top.bindDefsSG := [];
+  top.globalDefsSG := [];
+  top.functionScopeDefsSG := [];
 }
 -- If the identifier is an ordinary one, use the normal var reference production
 function ordinaryVariableHandler
@@ -756,8 +761,8 @@ top::Expr ::= body::Stmt result::Expr
   body.controlStmtContext = controlAddLabels(top.controlStmtContext, body.labelDefs);
   result.controlStmtContext = top.controlStmtContext;
 
-  body.envScope = newScopeLex(top.envScope, body.functionScopeDefsSG); -- ?
-  result.envScope = newScopeLex(body.envScope, body.defsSG);
+  body.envScope = top.envScope; -- newScopeLex(top.envScope, body.functionScopeDefsSG); -- ?
+  result.envScope = newScopeLex(body.outScope, body.defsSG);
 
   top.defsSG := []; -- ?
   top.bindDefsSG := []; -- ?

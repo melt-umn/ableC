@@ -73,7 +73,7 @@ top::Decls ::= h::Decl  t::Decls
   h.envScope = top.envScope;
   t.envScope = newScopeLex(h.envScope, h.defsSG);
 
-  top.defsSG := []; -- ?
+  top.defsSG := h.defsSG ++ t.defsSG;
   top.globalDefsSG := h.globalDefsSG ++ t.globalDefsSG;
   top.functionScopeDefsSG := h.functionScopeDefsSG ++ t.functionScopeDefsSG;
 }
@@ -211,7 +211,7 @@ top::Decl ::= attrs::Attributes  ty::BaseTypeExpr  dcls::Declarators
   ty.envScope = top.envScope;
   dcls.envScope = newScopeLex(ty.envScope, ty.defsSG);
 
-  top.defsSG := dcls.defsSG;
+  top.defsSG := ty.defsSG ++ dcls.defsSG;
   top.globalDefsSG := ty.globalDefsSG ++ dcls.globalDefsSG;
   top.functionScopeDefsSG := ty.functionScopeDefsSG ++ dcls.functionScopeDefsSG;
 }
@@ -434,7 +434,7 @@ top::Declarators ::= h::Declarator  t::Declarators
   h.envScope = top.envScope;
   t.envScope = newScopeLex(h.envScope, h.defsSG);
 
-  top.defsSG := t.defsSG;
+  top.defsSG := h.defsSG ++ t.defsSG;
   top.globalDefsSG := h.globalDefsSG ++ t.globalDefsSG;
   top.functionScopeDefsSG := h.globalDefsSG ++ t.globalDefsSG;
 }
@@ -727,12 +727,12 @@ top::FunctionDecl ::= storage::StorageClasses  fnquals::SpecialSpecifiers  bty::
   fnquals.envScope = top.envScope;
   name.envScope = top.envScope;
   bty.envScope = top.envScope;
-  mty.envScope = newScopeLex(top.envScope, implicitDefs);
-  ds.envScope = newScopeLex(mty.envScope, mty.defsSG ++ parameters.functionDefs);
-  body.envScope = newScopeLex(ds.envScope, ds.defsSG ++ body.functionDefs);
+  mty.envScope = newScopeLex(newScopeLex(top.envScope, funcDefs), implicitDefs);
+  ds.envScope = newScopeLex(mty.envScope, mty.defsSG ++ parameters.functionScopeDefsSG);
+  body.envScope = newScopeLex(ds.envScope, ds.defsSG);
 
-  top.defsSG := funcDefs;
-  top.globalDefsSG := mty.globalDefsSG ++ ds.globalDefsSG ++ body.globalDefsSG ++ fnquals.globalDefsSG;
+  top.defsSG := [valueDef(name.name, functionValueItem(top))];
+  top.globalDefsSG := fnquals.globalDefsSG ++ bty.globalDefsSG ++ mty.globalDefsSG ++ ds.globalDefsSG ++ body.globalDefsSG;
 }
 
 -- Allows extensions to handle nested functions differently
@@ -900,7 +900,8 @@ top::ParameterDecl ::= storage::StorageClasses  bty::BaseTypeExpr  mty::TypeModi
     | just(n) -> [valueDef(n.name, parameterValueItem(top))]
     | _ -> []
     end ++
-    bty.functionScopeDefsSG ++ mty.functionScopeDefsSG;
+    bty.functionScopeDefsSG ++
+    mty.functionScopeDefsSG;
 }
 
 -- This is the last item in a struct/union declaration
@@ -1101,7 +1102,7 @@ top::EnumDecl ::= name::MaybeName  dcls::EnumItemList
   name.envScope = top.envScope;
   dcls.envScope = top.envScope; -- ?
 
-  top.defsSG := thisdcl ++ dcls.defs; -- ?
+  top.defsSG := thisdcl ++ dcls.defsSG; -- ?
   top.globalDefsSG := dcls.globalDefsSG;
   top.functionScopeDefsSG := dcls.functionScopeDefsSG;
 }
@@ -1209,7 +1210,7 @@ top::EnumItemList ::= h::EnumItem  t::EnumItemList
   h.envScope = top.envScope;
   t.envScope = newScopeLex(h.envScope, h.defsSG);
 
-  top.defsSG := t.defsSG;
+  top.defsSG := h.defsSG ++ t.defsSG;
   top.globalDefsSG := h.globalDefsSG ++ t.globalDefsSG;
   top.functionScopeDefsSG := h.functionScopeDefsSG ++ t.functionScopeDefsSG;
 }
@@ -1556,7 +1557,7 @@ top::EnumItem ::= name::Name  e::MaybeExpr
   name.envScope = top.envScope;
   e.envScope = top.envScope;
 
-  top.defsSG := e.defsSG;
+  top.defsSG := valueDef(name.name, enumValueItem(top)) :: e.defsSG;
   top.globalDefsSG := e.globalDefsSG;
   top.functionScopeDefsSG := e.functionScopeDefsSG;
 }

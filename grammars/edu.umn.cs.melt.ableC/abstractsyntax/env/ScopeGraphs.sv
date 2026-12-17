@@ -63,11 +63,56 @@ fun resolve
   end;
 -}
 
+fun resolveValueSG [ValueItem] ::= name::String s::Decorated SGNode =
+  let here::Contribs<ValueItem> = filter(\p::(String, ValueItem) -> p.1 == name, s.valsSG) in
+    if !null(here) then map(snd, here)
+    else if s.lexEdge.isJust then resolveValueSG(name, s.lexEdge.fromJust)
+    else []
+  end;
+
+fun resolveTagSG [TagItem] ::= name::String s::Decorated SGNode =
+  let here::Contribs<TagItem> = filter(\p::(String, TagItem) -> p.1 == name, s.tagsSG) in
+    if !null(here) then map(snd, here)
+    else if s.lexEdge.isJust then resolveTagSG(name, s.lexEdge.fromJust)
+    else []
+  end;
+
+fun resolveRefIdSG [RefIdItem] ::= name::String s::Decorated SGNode =
+  let here::Contribs<RefIdItem> = filter(\p::(String, RefIdItem) -> p.1 == name, s.refIdsSG) in
+    if !null(here) then map(snd, here)
+    else if s.lexEdge.isJust then resolveRefIdSG(name, s.lexEdge.fromJust)
+    else []
+  end;
+
+fun resolveDeferredDeclsSG [Decl] ::= name::String s::Decorated SGNode =
+  let here::Contribs<Decl> = filter(\p::(String, Decl) -> p.1 == name, s.defersSG) in
+    if !null(here) then map(snd, here)
+    else if s.lexEdge.isJust then resolveDeferredDeclsSG(name, s.lexEdge.fromJust)
+    else []
+  end;
+
+fun resolveMiscSG [MiscItem] ::= name::String s::Decorated SGNode =
+  let here::Contribs<MiscItem> = filter(\p::(String, MiscItem) -> p.1 == name, s.miscsSG) in
+    if !null(here) then map(snd, here)
+    else if s.lexEdge.isJust then resolveMiscSG(name, s.lexEdge.fromJust)
+    else []
+  end;
+
+fun resolveValueInLocalScopeSG [ValueItem] ::= name::String s::Decorated SGNode =
+  map(snd, filter(\p::(String, ValueItem) -> p.1 == name, s.valsSG));
+
+fun resolveTagInLocalScopeSG [TagItem] ::= name::String s::Decorated SGNode =
+  map(snd, filter(\p::(String, TagItem) -> p.1 == name, s.tagsSG));
+
+fun resolveMiscInLocalScopeSG [MiscItem] ::= name::String s::Decorated SGNode =
+  map(snd, filter(\p::(String, MiscItem) -> p.1 == name, s.miscsSG));
+
 -- Helpful declarations
 
 fun placeholderScope Decorated SGNode ::= =
   decorate mkScope() with {
-    lexEdge = nothing(); funcEdge = nothing(); globEdge = nothing();
+    lexEdge = nothing();
+    funcEdge = nothing(); globEdge = nothing();
     tagsSG = []; valsSG = []; miscsSG = []; refIdsSG = []; defersSG = [];
   };
 
@@ -82,19 +127,23 @@ fun partDefsInternal AllContribs ::= ds::[Def] acc::AllContribs =
   case ds of
   | []    -> acc
   | d::ds ->
-    case d of
-    | tagDef(s, l) ->
-        ((s, l)::acc.1, acc.2, acc.3, acc.4, acc.5)
-    | valueDef(s, l) ->
-        (acc.1, (s, l)::acc.2, acc.3, acc.4, acc.5)
-    | refIdDef(s, l) ->
-        (acc.1, acc.2, (s, l)::acc.3, acc.4, acc.5)
-    | deferredDeclDef(s, l) ->
-        (acc.1, acc.2, acc.3, (s, ^l)::acc.4, acc.5)
-    | miscDef(s, l) ->
-        (acc.1, acc.2, acc.3, acc.4, (s, l)::acc.5)
-    | _ -> -- ignore globalDefsDef and functionDefsDef
-        acc
+    let acc::AllContribs = 
+      case d of
+      | tagDef(s, l) ->
+          ((s, l)::acc.1, acc.2, acc.3, acc.4, acc.5)
+      | valueDef(s, l) ->
+          (acc.1, (s, l)::acc.2, acc.3, acc.4, acc.5)
+      | refIdDef(s, l) ->
+          (acc.1, acc.2, (s, l)::acc.3, acc.4, acc.5)
+      | deferredDeclDef(s, l) ->
+          (acc.1, acc.2, acc.3, (s, ^l)::acc.4, acc.5)
+      | miscDef(s, l) ->
+          (acc.1, acc.2, acc.3, acc.4, (s, l)::acc.5)
+      | _ -> -- ignore globalDefsDef and functionDefsDef
+          acc
+      end
+    in
+      partDefsInternal(ds, acc)
     end
   end
 ;
@@ -109,22 +158,22 @@ fun newScopeGlob Decorated SGNode ::= ds::[Def] =
 fun newScopeBoth Decorated SGNode ::= lex::Maybe<Decorated SGNode> ds::[Def] =
   let splitDefs::AllContribs = partDefs(ds)
   in
-  let newSGNode::Decorated SGNode =
     decorate mkScope() with {
-      lexEdge = lex; funcEdge = nothing(); globEdge = nothing();
+      lexEdge = lex;
+      funcEdge = nothing(); globEdge = nothing(); -- todo
       tagsSG = splitDefs.1;
       valsSG = splitDefs.2;
       refIdsSG = splitDefs.3;
       defersSG = splitDefs.4;
-      miscsSG = splitDefs.5; }
-  in
-    newSGNode
-  end end
+      miscsSG = splitDefs.5;
+    }
+  end
 ;
 
 fun newScopeEmpty Decorated SGNode ::= =
   decorate mkScope() with {
-    lexEdge = nothing(); funcEdge = nothing(); globEdge = nothing();
+    lexEdge = nothing();
+    funcEdge = nothing(); globEdge = nothing();
     tagsSG = [];
     valsSG = [];
     refIdsSG = [];

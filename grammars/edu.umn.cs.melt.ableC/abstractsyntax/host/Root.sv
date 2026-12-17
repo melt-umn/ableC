@@ -17,7 +17,7 @@ top::Root ::= d::GlobalDecls
   
   -- Root#2
   d.env = addEnv(builtinfunctions:getInitialEnvDefs(), top.env);
-  d.envScope = top.envScope;
+  d.envScope = top.envScope; --newScopeLex(top.envScope, builtinfunctions:getInitialEnvDefs());
   d.controlStmtContext = initialControlStmtContext;
 
   -- don't propagate for now

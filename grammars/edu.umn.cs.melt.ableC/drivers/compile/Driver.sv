@@ -133,7 +133,9 @@ Decorated abs:Compilation ::= pr::ParseResult<cst:Root> xcArgs::[String]
 {
   local r::abs:Compilation = abs:compilation(pr.parseTree.ast);
   r.env = addEnv( map(xcArgDef, xcArgs) , emptyEnv() );
-  r.envScope = newScopeGlob(r.globalDefsSG ++ r.defsSG ++ map(xcArgDef, xcArgs));
+  -- Demanding r.globalDefsSG currently creates a cycle for a program e.g.
+  -- int main() { x = 1; }
+  r.envScope = newScopeGlob(r.defsSG ++ map(xcArgDef, xcArgs)); -- ++ r.globalDefsSG);
   return r;
 }
 

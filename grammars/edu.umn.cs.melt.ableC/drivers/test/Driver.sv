@@ -76,7 +76,7 @@ Decorated abs:Compilation ::= pr::ParseResult<cst:Root>
 {
   local r::abs:Compilation = abs:compilation(pr.parseTree.ast);
   r.env = emptyEnv();
-  r.envScope = newScopeGlob([]); -- TODO prev. abs:globalDeclsDefs(r.abs:globalDecls));
+  r.envScope = newScopeGlob(r.defsSG); -- TODO prev. abs:globalDeclsDefs(r.abs:globalDecls));
   return r;
 }
 

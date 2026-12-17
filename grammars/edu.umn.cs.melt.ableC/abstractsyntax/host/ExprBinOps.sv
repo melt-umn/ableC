@@ -13,7 +13,7 @@ top::Expr ::= lhs::Expr rhs::Expr
   lType.otherType = rhs.typerep;
 
   lhs.envScope = top.envScope;
-  rhs.envScope = top.envScope; -- ?
+  rhs.envScope = top.envScope;
 
   forwards to fromMaybe(defaultEqExpr, lType.eqProd)(lhs, rhs);
 }
@@ -59,7 +59,7 @@ top::Expr ::= lhs::Expr rhs::Expr
   rhs.env = addEnv(lhs.defs, lhs.env);
   
   lhs.envScope = top.envScope;
-  rhs.envScope = top.envScope; -- ?
+  rhs.envScope = top.envScope;
 
   local lType::Type = lhs.typerep;
   lType.otherType = rhs.typerep;
@@ -104,7 +104,7 @@ top::Expr ::= lhs::Expr rhs::Expr
   rhs.env = addEnv(lhs.defs, lhs.env);
   
   lhs.envScope = top.envScope;
-  rhs.envScope = top.envScope; -- ?
+  rhs.envScope = top.envScope;
 
   local lType::Type = lhs.typerep;
   lType.otherType = rhs.typerep;
@@ -148,7 +148,7 @@ top::Expr ::= lhs::Expr rhs::Expr
   rhs.env = addEnv(lhs.defs, lhs.env);
   
   lhs.envScope = top.envScope;
-  rhs.envScope = top.envScope; -- ?
+  rhs.envScope = top.envScope;
 
   local lType::Type = lhs.typerep;
   lType.otherType = rhs.typerep;
@@ -193,7 +193,7 @@ top::Expr ::= lhs::Expr rhs::Expr
   rhs.env = addEnv(lhs.defs, lhs.env);
   
   lhs.envScope = top.envScope;
-  rhs.envScope = top.envScope; -- ?
+  rhs.envScope = top.envScope;
 
   local lType::Type = lhs.typerep;
   lType.otherType = rhs.typerep;
@@ -238,7 +238,7 @@ top::Expr ::= lhs::Expr rhs::Expr
   rhs.env = addEnv(lhs.defs, lhs.env);
   
   lhs.envScope = top.envScope;
-  rhs.envScope = top.envScope; -- ?
+  rhs.envScope = top.envScope;
 
   local lType::Type = lhs.typerep;
   lType.otherType = rhs.typerep;
@@ -283,7 +283,7 @@ top::Expr ::= lhs::Expr rhs::Expr
   rhs.env = addEnv(lhs.defs, lhs.env);
   
   lhs.envScope = top.envScope;
-  rhs.envScope = top.envScope; -- ?
+  rhs.envScope = top.envScope;
 
   local lType::Type = lhs.typerep;
   lType.otherType = rhs.typerep;
@@ -328,7 +328,7 @@ top::Expr ::= lhs::Expr rhs::Expr
   rhs.env = addEnv(lhs.defs, lhs.env);
   
   lhs.envScope = top.envScope;
-  rhs.envScope = top.envScope; -- ?
+  rhs.envScope = top.envScope;
 
   local lType::Type = lhs.typerep;
   lType.otherType = rhs.typerep;
@@ -373,7 +373,7 @@ top::Expr ::= lhs::Expr rhs::Expr
   rhs.env = addEnv(lhs.defs, lhs.env);
   
   lhs.envScope = top.envScope;
-  rhs.envScope = top.envScope; -- ?
+  rhs.envScope = top.envScope;
 
   local lType::Type = lhs.typerep;
   lType.otherType = rhs.typerep;
@@ -418,7 +418,7 @@ top::Expr ::= lhs::Expr rhs::Expr
   rhs.env = addEnv(lhs.defs, lhs.env);
   
   lhs.envScope = top.envScope;
-  rhs.envScope = top.envScope; -- ?
+  rhs.envScope = top.envScope;
 
   local lType::Type = lhs.typerep;
   lType.otherType = rhs.typerep;
@@ -463,7 +463,7 @@ top::Expr ::= lhs::Expr rhs::Expr
   rhs.env = addEnv(lhs.defs, lhs.env);
   
   lhs.envScope = top.envScope;
-  rhs.envScope = top.envScope; -- ?
+  rhs.envScope = top.envScope;
 
   local lType::Type = lhs.typerep;
   lType.otherType = rhs.typerep;

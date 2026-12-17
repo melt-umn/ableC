@@ -33,17 +33,23 @@ flowtype Name = decorate {env, envScope}, name {}, host {}, valueLocalLookup {en
 abstract production name
 top::Name ::= n::String
 {
+  local useSGs::Boolean = true;
+  
   propagate host, compareTo, isEqual;
   
   top.name = n;
   top.pp = text(n);
   
-  top.valueLocalLookup = lookupValueInLocalScope(n, top.env);
+  --top.valueLocalLookup = lookupValueInLocalScope(n, top.env);
+  top.valueLocalLookup = if useSGs then resolveValueInLocalScopeSG(n, top.envScope) else lookupValueInLocalScope(n, top.env);
+  
   top.valueRedeclarationCheck = doValueRedeclarationCheck(_, top);
   top.valueRedeclarationCheckNoCompatible = doValueRedeclarationCheckNoCompatible(top);
   top.valueMergeRedeclExtnQualifiers = doValueMergeQualifiers(_, top);
   
-  top.tagLocalLookup = lookupTagInLocalScope(n, top.env);
+  --top.tagLocalLookup = lookupTagInLocalScope(n, top.env);
+  top.tagLocalLookup = if useSGs then lookupTagInLocalScope(n, top.env) else lookupTagInLocalScope(n, top.env);
+
   local refIdIfOld :: Maybe<String> =
     case top.tagLocalLookup of
     | refIdTagItem(_, thisRefID) :: _ -> just(thisRefID)
@@ -60,9 +66,13 @@ top::Name ::= n::String
     | _ :: _ :: _ -> [errFromOrigin(top, "Redeclaration of " ++ n)]
     end;
   
-  local values :: [ValueItem] = lookupValue(n, top.env);
-  local tags :: [TagItem] = lookupTag(n, top.env);
+  --local values :: [ValueItem] = lookupValue(n, top.env);
+  --local tags :: [TagItem] = lookupTag(n, top.env);
+  local values :: [ValueItem] = if useSGs then resolveValueSG(n, top.envScope) else lookupValue(n, top.env);
+  local tags :: [TagItem] = if useSGs then resolveTagSG(n, top.envScope) else lookupTag(n, top.env);
+
   local labels :: [LabelItem] = lookupLabel(n, top.controlStmtContext);
+
   top.valueLookupCheck =
     case values of
     | [] -> [errFromOrigin(top, "Undeclared value " ++ n)]
