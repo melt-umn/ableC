@@ -1,0 +1,139 @@
+# Builds and tests ableC extensions, as jenkins-lib's ablec.groovy did.
+#
+# ableC's and Silver's CI call this to build every extension ableC's
+# Jenkinsfile did; each extension's own CI calls it to build just itself. The
+# repository that called it is used as of the commit being tested. Silver,
+# ableC, the extension and its EXT_DEPS otherwise come from the branch with the
+# same name as the caller's, else develop.
+#
+# It runs on melt-umn's self-hosted runners; see Silver's ci.yml.
+
+name: ableC extensions
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  extension:
+    runs-on: [self-hosted, melt]
+    # A newer push to the same branch cancels these.
+    concurrency:
+      group: ${{ github.repository }}-${{ github.workflow }}-${{ github.ref }}-ext-${{ matrix.extension }}
+      cancel-in-progress: true
+    strategy:
+      fail-fast: false
+      matrix:
+        extension: >-
+          ${{ fromJSON(contains(fromJSON('["ableC", "silver"]'), github.event.repository.name) && '[
+            "ableC-skeleton", "ableC-lib-skeleton", "ableC-dep-skeleton",
+            "ableC-constructor", "ableC-condition-tables", "ableC-sqlite",
+            "ableC-allocation", "ableC-template-constructor", "ableC-string",
+            "ableC-vector", "ableC-closure", "ableC-interval",
+            "ableC-algebraic-data-types", "ableC-template-algebraic-data-types",
+            "ableC-unification", "ableC-prolog", "ableC-rewriting", "carbles-ai"
+          ]' || format('["{0}"]', github.event.repository.name)) }}
+    env:
+      BRANCH: ${{ github.head_ref || github.ref_name }}
+      EXTENSION: ${{ matrix.extension }}
+      # jenkins-lib's layout, as absolute paths, which every extension's
+      # Makefile takes in place of its defaults.
+      ABLEC_BASE: ${{ github.workspace }}/ableC
+      EXTS_BASE: ${{ github.workspace }}/extensions
+      SILVER_GEN: ${{ github.workspace }}/generated
+      # Shuffle the order grammar files load in, to catch build system bugs.
+      SILVER__RANDOMIZE_FILE_ORDER_IN_GRAMMAR: 1
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: >-
+            ${{ github.event.repository.name == 'silver' && 'silver' ||
+                github.event.repository.name == 'ableC' && 'ableC' ||
+                format('extensions/{0}', github.event.repository.name) }}
+
+      - name: Get Silver, ableC, the extension and its dependencies
+        run: |
+          # Prints the branch to use for a repository: ours if it has it, else
+          # develop.
+          ref() {
+            if git ls-remote --exit-code --heads "https://github.com/melt-umn/$1.git" "$BRANCH" >/dev/null; then
+              echo "$BRANCH"
+            else
+              echo develop
+            fi
+          }
+          # Clones a repository unless it's the caller, already checked out.
+          clone() {
+            local repo=$1 dir=$2 branch="(being tested)"
+            shift 2
+            if [ ! -e "$dir" ]; then
+              branch=$(ref "$repo")
+              git clone -q "$@" --branch "$branch" "https://github.com/melt-umn/$repo.git" "$dir"
+            fi
+            echo "| $repo | $branch | $(git -C "$dir" rev-parse --short HEAD) |" >> "$GITHUB_STEP_SUMMARY"
+          }
+
+          echo "| Repository | Branch | Commit |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| --- | --- | --- |" >> "$GITHUB_STEP_SUMMARY"
+          # fetch-jars walks Silver's history, looking for a commit with jars.
+          clone silver silver --filter=blob:none
+          clone ableC ableC --depth 1
+          clone "$EXTENSION" "extensions/$EXTENSION" --depth 1
+          # The Makefile lists every extension this one needs, not just the
+          # direct ones.
+          read -ra deps <<< "$(sed -n 's/^EXT_DEPS *[:?+]*= *//p' "extensions/$EXTENSION/Makefile" | tr '\n' ' ')"
+          for dep in "${deps[@]}"; do
+            clone "$dep" "extensions/$dep" --depth 1
+          done
+          mkdir -p "$SILVER_GEN"
+          echo "$GITHUB_WORKSPACE/silver/support/bin" >> "$GITHUB_PATH"
+
+      # Silver's CI uses the jars it just built. Otherwise, fetch-jars gets the
+      # newest ones built on Silver's branch, else the stable ones.
+      - if: github.event.repository.name == 'silver'
+        uses: actions/download-artifact@v8
+        with:
+          name: silver-jars
+          path: silver/jars
+      - if: github.event.repository.name != 'silver'
+        working-directory: silver
+        run: ./fetch-jars
+
+      # Each Silver compile wants up to 9G of heap, so they go one at a time;
+      # the C and the extended compiler's runs go four at a time.
+      - if: matrix.extension != 'carbles-ai'
+        name: Build
+        working-directory: extensions/${{ matrix.extension }}
+        run: make build
+      - if: matrix.extension != 'carbles-ai'
+        name: Libraries
+        working-directory: extensions/${{ matrix.extension }}
+        run: make -j4 libraries
+      - if: matrix.extension != 'carbles-ai'
+        name: Examples
+        working-directory: extensions/${{ matrix.extension }}
+        run: make -j4 examples
+      - if: matrix.extension != 'carbles-ai'
+        name: Modular analyses
+        working-directory: extensions/${{ matrix.extension }}
+        run: make analyses
+      - if: matrix.extension != 'carbles-ai'
+        name: Test
+        working-directory: extensions/${{ matrix.extension }}
+        run: make -j4 test
+
+      # carbles-ai isn't built with extension.mk, so it had its own Jenkinsfile.
+      - if: matrix.extension == 'carbles-ai'
+        name: Build carbles-ai
+        working-directory: extensions/carbles-ai
+        run: make
+      - if: matrix.extension == 'carbles-ai'
+        name: Test carbles-ai
+        working-directory: extensions/carbles-ai
+        run: |
+          ./bin/rel/play random heuristic random rule
+          ./bin/rel/serve &
+          trap 'kill $!' EXIT
+          python3 test-server.py localhost:8000 30

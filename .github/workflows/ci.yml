@@ -1,0 +1,58 @@
+# ableC's CI, in place of the Jenkinsfile: build and test ableC, then every
+# extension against it (extensions.yml).
+#
+# It runs on melt-umn's self-hosted runners; see Silver's ci.yml. Silver comes
+# from the branch with the same name as ours, else develop, with the newest
+# jars built on that branch, else the stable ones.
+
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ableC:
+    # Pull requests from branches in this repo already build on push, so only
+    # forks' pull requests build here.
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: [self-hosted, melt]
+    env:
+      SILVER_GEN: ${{ github.workspace }}/generated
+      # Shuffle the order grammar files load in, to catch build system bugs.
+      SILVER__RANDOMIZE_FILE_ORDER_IN_GRAMMAR: 1
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Get Silver
+        env:
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+          SILVER: ${{ runner.temp }}/silver
+        run: |
+          ref=develop
+          if git ls-remote --exit-code --heads https://github.com/melt-umn/silver.git "$BRANCH" >/dev/null; then
+            ref=$BRANCH
+          fi
+          # fetch-jars walks Silver's history, looking for a commit with jars.
+          git clone -q --filter=blob:none --branch "$ref" https://github.com/melt-umn/silver.git "$SILVER"
+          (cd "$SILVER" && ./fetch-jars)
+          echo "Silver: $ref at $(git -C "$SILVER" rev-parse --short HEAD)" >> "$GITHUB_STEP_SUMMARY"
+          echo "$SILVER/support/bin" >> "$GITHUB_PATH"
+          mkdir -p "$SILVER_GEN"
+
+      - run: ./build --mwda
+      - run: ./mda-test
+      - working-directory: testing
+        run: ./build-test-artifact
+      - working-directory: testing
+        run: ./runTests
+
+  extensions:
+    needs: ableC
+    uses: ./.github/workflows/extensions.yml
