@@ -1,63 +1,75 @@
-# Builds and tests ableC extensions, as jenkins-lib's ablec.groovy did.
+# Builds and tests ableC and its extensions, as jenkins-lib's ablec.groovy did.
 #
-# ableC's and Silver's CI call this to build every extension ableC's
-# Jenkinsfile did; each extension's own CI calls it to build just itself. The
-# repository that called it is used as of the commit being tested. Silver,
-# ableC, the extension and its EXT_DEPS otherwise come from the branch with the
-# same name as the caller's, else develop.
+# ableC's and Silver's CI call this to build ableC, then every extension
+# ableC's Jenkinsfile did; each extension's own CI calls it to build just that
+# extension. The repository that called it is used as of the commit being
+# tested. Silver, ableC, the extension and its EXT_DEPS otherwise come from the
+# branch with the same name as the caller's, else develop.
 #
-# It runs on melt-umn's self-hosted runners; see Silver's ci.yml.
+# Builds and passed checks go in the runners' shared cache (ci-cache, from
+# attribute-gramma's NixOS config), keyed by everything that went into them:
+# anything one run builds, later runs with the same inputs reuse, and a check
+# that passed isn't run again for the same inputs. Each job's summary says what
+# it built, and where everything else came from.
+#
+# Everything is built under /tmp/melt, the same path in every runner's private
+# /tmp, because Silver's jars find the jars they use by absolute paths.
 
-name: ableC extensions
+name: ableC
 
 on:
   workflow_call:
+    inputs:
+      rebuild:
+        description: Ignore the cache, and rebuild and rerun everything.
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
-jobs:
-  extension:
-    runs-on: [self-hosted, melt]
-    # A newer push to the same branch cancels these.
-    concurrency:
-      group: ${{ github.repository }}-${{ github.workflow }}-${{ github.ref }}-ext-${{ matrix.extension }}
-      cancel-in-progress: true
-    strategy:
-      fail-fast: false
-      matrix:
-        extension: >-
-          ${{ fromJSON(contains(fromJSON('["ableC", "silver"]'), github.event.repository.name) && '[
-            "ableC-skeleton", "ableC-lib-skeleton", "ableC-dep-skeleton",
-            "ableC-constructor", "ableC-condition-tables", "ableC-sqlite",
-            "ableC-allocation", "ableC-template-constructor", "ableC-string",
-            "ableC-vector", "ableC-closure", "ableC-interval",
-            "ableC-algebraic-data-types", "ableC-template-algebraic-data-types",
-            "ableC-unification", "ableC-prolog", "ableC-rewriting", "carbles-ai"
-          ]' || format('["{0}"]', github.event.repository.name)) }}
-    env:
-      BRANCH: ${{ github.head_ref || github.ref_name }}
-      EXTENSION: ${{ matrix.extension }}
-      # jenkins-lib's layout, as absolute paths, which every extension's
-      # Makefile takes in place of its defaults.
-      ABLEC_BASE: ${{ github.workspace }}/ableC
-      EXTS_BASE: ${{ github.workspace }}/extensions
-      SILVER_GEN: ${{ github.workspace }}/generated
-      # Shuffle the order grammar files load in, to catch build system bugs.
-      SILVER__RANDOMIZE_FILE_ORDER_IN_GRAMMAR: 1
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          path: >-
-            ${{ github.event.repository.name == 'silver' && 'silver' ||
-                github.event.repository.name == 'ableC' && 'ableC' ||
-                format('extensions/{0}', github.event.repository.name) }}
+env:
+  BRANCH: ${{ github.head_ref || github.ref_name }}
+  CALLER: ${{ github.event.repository.name }}
+  MELT: /tmp/melt
+  # jenkins-lib's layout, which every extension's Makefile takes in place of
+  # its defaults.
+  ABLEC_BASE: /tmp/melt/ableC
+  EXTS_BASE: /tmp/melt/extensions
+  SILVER_GEN: /tmp/melt/generated
+  # Shuffle the order grammar files load in, to catch build system bugs.
+  SILVER__RANDOMIZE_FILE_ORDER_IN_GRAMMAR: 1
+  CI_CACHE_REFRESH: ${{ inputs.rebuild && '1' || '' }}
+  CI_CACHE_REPORT: /tmp/melt/cache-report
 
-      - name: Get Silver, ableC, the extension and its dependencies
+jobs:
+  ableC:
+    # Extensions' own CI doesn't test ableC itself.
+    if: contains(fromJSON('["ableC", "silver"]'), github.event.repository.name)
+    runs-on: [self-hosted, melt]
+    # A newer push to the same branch cancels this.
+    concurrency:
+      group: ${{ github.repository }}-${{ github.workflow }}-${{ github.ref }}-ableC
+      cancel-in-progress: true
+    steps:
+      - &get
+        name: Get Silver, ableC and extensions
         run: |
+          mkdir -p "$EXTS_BASE" "$SILVER_GEN"
+          : >"$CI_CACHE_REPORT"
+          : >"$MELT/repos"
+
+          # GitHub sometimes fails requests; these retry.
+          retry() {
+            local try
+            for try in 1 2 3 4; do
+              "$@" && return
+              [ "$try" = 4 ] && return 1
+              sleep $((try * 15))
+            done
+          }
           # Prints the branch to use for a repository: ours if it has it, else
-          # develop. GitHub sometimes fails requests, so it retries, and only
-          # falls back to develop when the branch really isn't there.
+          # develop. Only "no such branch" falls back to develop.
           ref() {
             local try rc
             for try in 1 2 3 4; do
@@ -72,81 +84,223 @@ jobs:
             echo "Couldn't look up $1's branches." >&2
             return 1
           }
-          # Clones a repository unless it's the caller, already checked out.
-          clone() {
-            local repo=$1 dir=$2 branch="(being tested)" try
+          fetch_commit() {
+            git init -q "$2"
+            git -C "$2" fetch -q --depth 1 "https://github.com/melt-umn/$1.git" "$GITHUB_SHA"
+          }
+          # Gets a repository: the caller as of the commit being tested, and
+          # anything else from the branch ref picks.
+          get() {
+            local repo=$1 dir=$2 branch
             shift 2
-            if [ ! -e "$dir" ]; then
+            [ -e "$dir" ] && return
+            if [ "$repo" = "$CALLER" ]; then
+              branch="(being tested)"
+              retry fetch_commit "$repo" "$dir"
+              git -C "$dir" checkout -q FETCH_HEAD
+            else
               branch=$(ref "$repo")
-              for try in 1 2 3 4; do
-                git clone -q "$@" --branch "$branch" "https://github.com/melt-umn/$repo.git" "$dir" && break
-                rm -rf "$dir"
-                [ "$try" = 4 ] && return 1
-                sleep $((try * 15))
-              done
+              retry git clone -q "$@" --branch "$branch" "https://github.com/melt-umn/$repo.git" "$dir"
             fi
-            echo "| $repo | $branch | $(git -C "$dir" rev-parse --short HEAD) |" >> "$GITHUB_STEP_SUMMARY"
+            printf '%s\t%s\t%s\n' "$repo" "$branch" "$(git -C "$dir" rev-parse HEAD)" >>"$MELT/repos"
           }
 
-          echo "| Repository | Branch | Commit |" >> "$GITHUB_STEP_SUMMARY"
-          echo "| --- | --- | --- |" >> "$GITHUB_STEP_SUMMARY"
           # fetch-jars walks Silver's history, looking for a commit with jars.
-          clone silver silver --filter=blob:none
-          clone ableC ableC --depth 1
-          clone "$EXTENSION" "extensions/$EXTENSION" --depth 1
-          # The Makefile lists every extension this one needs, not just the
-          # direct ones.
-          read -ra deps <<< "$(sed -n 's/^EXT_DEPS *[:?+]*= *//p' "extensions/$EXTENSION/Makefile" | tr '\n' ' ')"
-          for dep in "${deps[@]}"; do
-            clone "$dep" "extensions/$dep" --depth 1
+          get silver "$MELT/silver" --filter=blob:none
+          get ableC "$ABLEC_BASE" --depth 1
+          # The extension, if any, and every extension it needs.
+          queue=()
+          [ -n "${EXTENSION:-}" ] && queue=("$EXTENSION")
+          while [ "${#queue[@]}" -gt 0 ]; do
+            ext=${queue[0]}
+            queue=("${queue[@]:1}")
+            if [ ! -e "$EXTS_BASE/$ext" ]; then
+              get "$ext" "$EXTS_BASE/$ext" --depth 1
+              read -ra deps <<<"$(sed -n 's/^EXT_DEPS *[:?+]*= *//p' "$EXTS_BASE/$ext/Makefile" | tr '\n' ' ')"
+              queue+=("${deps[@]}")
+            fi
           done
-          mkdir -p "$SILVER_GEN"
-          echo "$GITHUB_WORKSPACE/silver/support/bin" >> "$GITHUB_PATH"
 
       # Silver's CI uses the jars it just built. Otherwise, fetch-jars gets the
       # newest ones built on Silver's branch, else the stable ones.
-      - if: github.event.repository.name == 'silver'
+      - &upstream-jars
+        if: github.event.repository.name == 'silver'
         uses: actions/download-artifact@v8
         with:
           name: silver-jars
-          path: silver/jars
-      - if: github.event.repository.name != 'silver'
-        working-directory: silver
-        run: ./fetch-jars
+          path: /tmp/melt/silver/jars
+      - &jars
+        name: Get Silver's jars
+        working-directory: /tmp/melt/silver
+        run: |
+          if [ "$CALLER" = silver ]; then
+            id="silver@$GITHUB_SHA"
+            from="upstream: [this run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)"
+          else
+            ./fetch-jars
+            commit=$(sed -n 's/^commit=//p' jars/provenance 2>/dev/null || true)
+            run=$(sed -n 's/^run=//p' jars/provenance 2>/dev/null || true)
+            if [ -n "$commit" ]; then
+              id="silver@$commit"
+              from="cached: built for ${commit:0:9} in [this run]($run)"
+            else
+              # Jars from before CI said where they came from.
+              id="silver-jars@$(cat jars/*.jar | sha256sum | cut -d' ' -f1)"
+              from="cached: from before CI recorded runs"
+            fi
+          fi
+          printf 'silver\tjars\t%s\n' "$from" >>"$CI_CACHE_REPORT"
+          echo "$MELT/silver/support/bin" >>"$GITHUB_PATH"
+          echo "SILVER_ID=$id" >>"$GITHUB_ENV"
+          echo "ABLEC_KEY=$(ci-cache key ableC "$id" "$(git -C "$ABLEC_BASE" rev-parse 'HEAD^{tree}')")" >>"$GITHUB_ENV"
 
-      # Each Silver compile wants up to 9G of heap, so they go one at a time;
-      # the C and the extended compiler's runs go four at a time.
-      - if: matrix.extension != 'carbles-ai'
-        name: Build
-        working-directory: extensions/${{ matrix.extension }}
-        run: make build
-      - if: matrix.extension != 'carbles-ai'
-        name: Libraries
-        working-directory: extensions/${{ matrix.extension }}
-        run: make -j4 libraries
+      - name: Build ableC
+        working-directory: /tmp/melt/ableC
+        run: ci-cache build "$ABLEC_KEY" . ableC -- ./build
+      - name: Modular well-definedness
+        working-directory: /tmp/melt/ableC
+        run: |
+          ci-cache check "$(ci-cache key mwda "$ABLEC_KEY")" "ableC: modular well-definedness" -- \
+            ./build --mwda --dont-translate
+      - name: Modular determinism
+        working-directory: /tmp/melt/ableC
+        run: |
+          ci-cache check "$(ci-cache key mda "$ABLEC_KEY")" "ableC: modular determinism" -- ./mda-test
+      - name: Tests
+        working-directory: /tmp/melt/ableC
+        run: |
+          ci-cache check "$(ci-cache key tests "$ABLEC_KEY")" "ableC: tests" -- \
+            sh -c 'cd testing && ./build-test-artifact && ./runTests'
+
+      - &summary
+        name: Summarize
+        if: always()
+        run: |
+          [ -f "$MELT/repos" ] || exit 0
+          # The latest line for a label in the cache's report, as "status<tab>run".
+          status() {
+            awk -F '\t' -v l="$1" '$1 == l { s = $2 "\t" $3 } END { print s }' "$CI_CACHE_REPORT"
+          }
+          describe() {
+            case $1 in
+              built | passed) echo "$1 here" ;;
+              cached) echo "cached: built in [this run]($2)" ;;
+              "passed before") echo "passed before, in [this run]($2)" ;;
+              jars) echo "$2" ;;
+              "") echo "not needed" ;;
+              *) echo "$1" ;;
+            esac
+          }
+          {
+            echo "| Repository | Branch | Commit | Build |"
+            echo "| --- | --- | --- | --- |"
+            while IFS=$'\t' read -r repo branch commit; do
+              IFS=$'\t' read -r st run <<<"$(status "$repo")"
+              echo "| $repo | $branch | [${commit:0:9}](https://github.com/melt-umn/$repo/commit/$commit) | $(describe "$st" "$run") |"
+            done <"$MELT/repos"
+            echo
+            echo "| Check | Result |"
+            echo "| --- | --- |"
+            awk -F '\t' 'index($1, ": ") { print $1 }' "$CI_CACHE_REPORT" | sort -u | while read -r check; do
+              IFS=$'\t' read -r st run <<<"$(status "$check")"
+              echo "| $check | $(describe "$st" "$run") |"
+            done
+          } >>"$GITHUB_STEP_SUMMARY"
+
+  extension:
+    needs: ableC
+    # After ableC, if this run builds it.
+    if: >-
+      !cancelled() &&
+      (needs.ableC.result == 'success' || needs.ableC.result == 'skipped')
+    runs-on: [self-hosted, melt]
+    # A newer push to the same branch cancels these.
+    concurrency:
+      group: ${{ github.repository }}-${{ github.workflow }}-${{ github.ref }}-ext-${{ matrix.extension }}
+      cancel-in-progress: true
+    strategy:
+      fail-fast: false
+      matrix:
+        # ableC's and Silver's CI build every extension ableC's Jenkinsfile
+        # did; an extension's own CI builds just itself.
+        extension: >-
+          ${{ fromJSON(contains(fromJSON('["ableC", "silver"]'), github.event.repository.name) && '[
+            "ableC-skeleton", "ableC-lib-skeleton", "ableC-dep-skeleton",
+            "ableC-constructor", "ableC-condition-tables", "ableC-sqlite",
+            "ableC-allocation", "ableC-template-constructor", "ableC-string",
+            "ableC-vector", "ableC-closure", "ableC-interval",
+            "ableC-algebraic-data-types", "ableC-template-algebraic-data-types",
+            "ableC-unification", "ableC-prolog", "ableC-rewriting", "carbles-ai"
+          ]' || format('["{0}"]', github.event.repository.name)) }}
+    env:
+      EXTENSION: ${{ matrix.extension }}
+    steps:
+      - *get
+      - *upstream-jars
+      - *jars
+
+      # In dependency order, so each extension finds the ones it needs
+      # already built, as make would have built them.
+      - name: Build ableC and the extensions this one needs
+        run: |
+          cd "$ABLEC_BASE"
+          ci-cache build "$ABLEC_KEY" . ableC -- ./build
+
+          # One Silver compile at a time: each wants up to 9G of heap.
+          standard="make build && make -j4 libraries"
+          # carbles-ai's code needs C17's meaning of "()" in declarations.
+          carbles="make CFLAGS=-std=gnu17"
+          declare -A key
+          order=()
+          key_of() {
+            local ext=$1 dep parts=() deps
+            [ -n "${key[$ext]:-}" ] && return
+            read -ra deps <<<"$(sed -n 's/^EXT_DEPS *[:?+]*= *//p' "$EXTS_BASE/$ext/Makefile" | tr '\n' ' ')"
+            for dep in "${deps[@]}"; do
+              key_of "$dep"
+              parts+=("$dep=${key[$dep]}")
+            done
+            key[$ext]=$(ci-cache key extension "$ext" "$ABLEC_KEY" \
+              "$(git -C "$EXTS_BASE/$ext" rev-parse 'HEAD^{tree}')" "$(command_for "$ext")" "${parts[@]}")
+            order+=("$ext")
+          }
+          command_for() {
+            if [ "$1" = carbles-ai ]; then echo "$carbles"; else echo "$standard"; fi
+          }
+          key_of "$EXTENSION"
+
+          for ext in "${order[@]}"; do
+            ci-cache build "${key[$ext]}" "$EXTS_BASE/$ext" "$ext" -- sh -c "$(command_for "$ext")"
+          done
+          echo "EXT_KEY=${key[$EXTENSION]}" >>"$GITHUB_ENV"
+
       - if: matrix.extension != 'carbles-ai'
         name: Examples
-        working-directory: extensions/${{ matrix.extension }}
-        run: make -j4 examples
+        working-directory: /tmp/melt/extensions/${{ matrix.extension }}
+        run: |
+          ci-cache check "$(ci-cache key examples "$EXT_KEY")" "$EXTENSION: examples" -- make -j4 examples
       - if: matrix.extension != 'carbles-ai'
         name: Modular analyses
-        working-directory: extensions/${{ matrix.extension }}
-        run: make analyses
+        working-directory: /tmp/melt/extensions/${{ matrix.extension }}
+        run: |
+          ci-cache check "$(ci-cache key analyses "$EXT_KEY")" "$EXTENSION: modular analyses" -- make analyses
       - if: matrix.extension != 'carbles-ai'
-        name: Test
-        working-directory: extensions/${{ matrix.extension }}
-        run: make -j4 test
+        name: Tests
+        working-directory: /tmp/melt/extensions/${{ matrix.extension }}
+        run: |
+          ci-cache check "$(ci-cache key tests "$EXT_KEY")" "$EXTENSION: tests" -- make -j4 test
 
       # carbles-ai isn't built with extension.mk, so it had its own Jenkinsfile.
       - if: matrix.extension == 'carbles-ai'
-        name: Build carbles-ai
-        working-directory: extensions/carbles-ai
-        run: make
-      - if: matrix.extension == 'carbles-ai'
-        name: Test carbles-ai
-        working-directory: extensions/carbles-ai
+        name: Play a game, and test the server
+        working-directory: /tmp/melt/extensions/carbles-ai
         run: |
-          ./bin/rel/play random heuristic random rule
-          ./bin/rel/serve &
-          trap 'kill $!' EXIT
-          python3 test-server.py localhost:8000 30
+          ci-cache check "$(ci-cache key game "$EXT_KEY")" "carbles-ai: game and server" -- sh -c '
+            set -e
+            ./bin/rel/play random heuristic random rule
+            ./bin/rel/serve &
+            trap "kill $!" EXIT
+            python3 test-server.py localhost:8000 30
+          '
+
+      - *summary

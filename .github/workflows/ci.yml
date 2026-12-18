@@ -1,9 +1,5 @@
-# ableC's CI, in place of the Jenkinsfile: build and test ableC, then every
-# extension against it (extensions.yml).
-#
-# It runs on melt-umn's self-hosted runners; see Silver's ci.yml. Silver comes
-# from the branch with the same name as ours, else develop, with the newest
-# jars built on that branch, else the stable ones.
+# ableC's CI, in place of the Jenkinsfile: extensions.yml builds and tests
+# ableC, then every extension against it.
 
 name: CI
 
@@ -11,6 +7,11 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+    inputs:
+      rebuild:
+        description: Ignore the cache, and rebuild and rerun everything.
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -22,50 +23,6 @@ jobs:
     if: >-
       github.event_name != 'pull_request' ||
       github.event.pull_request.head.repo.full_name != github.repository
-    runs-on: [self-hosted, melt]
-    env:
-      SILVER_GEN: ${{ github.workspace }}/generated
-      # Shuffle the order grammar files load in, to catch build system bugs.
-      SILVER__RANDOMIZE_FILE_ORDER_IN_GRAMMAR: 1
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Get Silver
-        env:
-          BRANCH: ${{ github.head_ref || github.ref_name }}
-          SILVER: ${{ runner.temp }}/silver
-        run: |
-          # GitHub sometimes fails requests, so this retries, and only falls
-          # back to develop when the branch really isn't there.
-          for try in 1 2 3 4; do
-            rc=0
-            git ls-remote --exit-code --heads https://github.com/melt-umn/silver.git "$BRANCH" >/dev/null || rc=$?
-            case $rc in
-              0) ref=$BRANCH; break ;;
-              2) ref=develop; break ;;
-            esac
-            [ "$try" = 4 ] && exit 1
-            sleep $((try * 15))
-          done
-          # fetch-jars walks Silver's history, looking for a commit with jars.
-          for try in 1 2 3 4; do
-            git clone -q --filter=blob:none --branch "$ref" https://github.com/melt-umn/silver.git "$SILVER" && break
-            rm -rf "$SILVER"
-            [ "$try" = 4 ] && exit 1
-            sleep $((try * 15))
-          done
-          (cd "$SILVER" && ./fetch-jars)
-          echo "Silver: $ref at $(git -C "$SILVER" rev-parse --short HEAD)" >> "$GITHUB_STEP_SUMMARY"
-          echo "$SILVER/support/bin" >> "$GITHUB_PATH"
-          mkdir -p "$SILVER_GEN"
-
-      - run: ./build --mwda
-      - run: ./mda-test
-      - working-directory: testing
-        run: ./build-test-artifact
-      - working-directory: testing
-        run: ./runTests
-
-  extensions:
-    needs: ableC
     uses: ./.github/workflows/extensions.yml
+    with:
+      rebuild: ${{ inputs.rebuild == true }}
