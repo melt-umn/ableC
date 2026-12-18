@@ -7,13 +7,13 @@ cd "$(dirname "${BASH_SOURCE[@]}")"
 export LANG=C  # Disable localization to force deterministic glob ordering
 
 echo "Testing positive..."
-java -Xss8M -jar ableC.jar tests/**/positive/!(*.pp_out).c | tee expected-results/positive.out
+java -Xss16M -jar ableC.jar tests/**/positive/!(*.pp_out).c | tee expected-results/positive.out
 
 echo "Testing negative..."
-java -Xss8M -jar ableC.jar tests/**/negative/!(*.pp_out).c  | tee expected-results/negative.out
+java -Xss16M -jar ableC.jar tests/**/negative/!(*.pp_out).c  | tee expected-results/negative.out
 
 echo "Testing neutral..."
-java -Xss8M -jar ableC.jar tests/**/neutral/!(*.pp_out).c | tee expected-results/neutral.out
+java -Xss16M -jar ableC.jar tests/**/neutral/!(*.pp_out).c | tee expected-results/neutral.out
 
 cd expected-results
 

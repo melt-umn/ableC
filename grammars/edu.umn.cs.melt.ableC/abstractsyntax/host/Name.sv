@@ -33,7 +33,7 @@ flowtype Name = decorate {env, envScope}, name {}, host {}, valueLocalLookup {en
 abstract production name
 top::Name ::= n::String
 {
-  local useSGs::Boolean = true;
+  local useSGs::Boolean = false;
   
   propagate host, compareTo, isEqual;
   

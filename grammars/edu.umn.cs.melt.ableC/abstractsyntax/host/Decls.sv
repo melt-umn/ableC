@@ -657,6 +657,11 @@ top::FunctionDecl ::= storage::StorageClasses  fnquals::SpecialSpecifiers  bty::
     [globalDefsDef( -- These should be seen as "global" for the purpose of computing free variables
        map(valueDef(_, nameValueItem), ["__func__", "__FUNCTION__", "__PRETTY_FUNCTION__"]))];
 
+  production attribute implicitDefsSG::[Def] with ++;
+  implicitDefsSG := [miscDef("this_func", currentFunctionItem(name, top))];
+  implicitDefsSG <-
+    map(valueDef(_, nameValueItem), ["__func__", "__FUNCTION__", "__PRETTY_FUNCTION__"]);
+
   top.defs :=
     funcDefs ++
     globalDeclsDefs(mty.globalDecls) ++
@@ -727,7 +732,7 @@ top::FunctionDecl ::= storage::StorageClasses  fnquals::SpecialSpecifiers  bty::
   fnquals.envScope = top.envScope;
   name.envScope = top.envScope;
   bty.envScope = top.envScope;
-  mty.envScope = newScopeLex(newScopeLex(top.envScope, funcDefs), implicitDefs);
+  mty.envScope = newScopeLex(newScopeLex(top.envScope, funcDefs), implicitDefsSG);
   ds.envScope = newScopeLex(mty.envScope, mty.defsSG ++ parameters.functionScopeDefsSG);
   body.envScope = newScopeLex(ds.envScope, ds.defsSG);
 
