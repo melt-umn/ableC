@@ -37,12 +37,12 @@ top::Stmt ::= h::Stmt  t::Stmt
   t.env = addEnv(h.defs, top.env);
 
   h.envScope = top.envScope;
-  t.envScope = newScopeLex(h.outScope, h.defsSG);
+  t.envScope = newScopeSeq(h.outScope, h.defsSG);
 
   top.defsSG := [];
   top.globalDefsSG := h.globalDefsSG ++ t.globalDefsSG;
   top.functionScopeDefsSG := h.functionScopeDefsSG ++ t.functionScopeDefsSG;
-  top.outScope = newScopeLex(t.outScope, t.defsSG);
+  top.outScope = newScopeSeq(t.outScope, t.defsSG);
 }
 
 abstract production compoundStmt
