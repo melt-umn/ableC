@@ -50,6 +50,10 @@ jobs:
     # A newer push to the same branch cancels this.
     concurrency:
       group: ${{ github.repository }}-${{ github.workflow }}-${{ github.ref }}-ableC
+    # The Silver commit whose jars this job used, so the extensions use the
+    # same ones even if Silver's CI publishes newer ones in the meantime.
+    outputs:
+      silver-commit: ${{ steps.jars.outputs.commit }}
       cancel-in-progress: true
     steps:
       - &get
@@ -122,7 +126,8 @@ jobs:
           done
 
       # Silver's CI uses the jars it just built. Otherwise, fetch-jars gets the
-      # newest ones built on Silver's branch, else the stable ones.
+      # newest ones built on Silver's branch, else the stable ones; or, after
+      # the ableC job, the ones it got.
       - &upstream-jars
         if: github.event.repository.name == 'silver'
         uses: actions/download-artifact@v8
@@ -131,15 +136,24 @@ jobs:
           path: /tmp/melt/silver/jars
       - &jars
         name: Get Silver's jars
+        id: jars
         working-directory: /tmp/melt/silver
         run: |
           if [ "$CALLER" = silver ]; then
             id="silver@$GITHUB_SHA"
             from="upstream: [this run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)"
           else
-            ./fetch-jars
+            if [ -n "${SILVER_COMMIT:-}" ]; then
+              ./fetch-jars "$SILVER_COMMIT" --unstable | tee "$MELT/fetch-jars.log"
+            else
+              ./fetch-jars | tee "$MELT/fetch-jars.log"
+            fi
+            # The commit fetch-jars found jars for, as it walked Silver's
+            # history; none if it fell back to the stable jars.
+            found=$(awk '/^Looking for jars from past commit / { c = $NF } /^Found jars from this commit/ { print c }' "$MELT/fetch-jars.log")
             commit=$(sed -n 's/^commit=//p' jars/provenance 2>/dev/null || true)
             run=$(sed -n 's/^run=//p' jars/provenance 2>/dev/null || true)
+            echo "commit=${commit:-${SILVER_COMMIT:-$found}}" >>"$GITHUB_OUTPUT"
             if [ -n "$commit" ]; then
               id="silver@$commit"
               from="cached: built for ${commit:0:9} in [this run]($run)"
@@ -234,6 +248,7 @@ jobs:
           ]' || format('["{0}"]', github.event.repository.name)) }}
     env:
       EXTENSION: ${{ matrix.extension }}
+      SILVER_COMMIT: ${{ needs.ableC.outputs.silver-commit }}
     steps:
       - *get
       - *upstream-jars
