@@ -56,21 +56,34 @@ jobs:
       - name: Get Silver, ableC, the extension and its dependencies
         run: |
           # Prints the branch to use for a repository: ours if it has it, else
-          # develop.
+          # develop. GitHub sometimes fails requests, so it retries, and only
+          # falls back to develop when the branch really isn't there.
           ref() {
-            if git ls-remote --exit-code --heads "https://github.com/melt-umn/$1.git" "$BRANCH" >/dev/null; then
-              echo "$BRANCH"
-            else
-              echo develop
-            fi
+            local try rc
+            for try in 1 2 3 4; do
+              rc=0
+              git ls-remote --exit-code --heads "https://github.com/melt-umn/$1.git" "$BRANCH" >/dev/null || rc=$?
+              case $rc in
+                0) echo "$BRANCH"; return ;;
+                2) echo develop; return ;;
+              esac
+              sleep $((try * 15))
+            done
+            echo "Couldn't look up $1's branches." >&2
+            return 1
           }
           # Clones a repository unless it's the caller, already checked out.
           clone() {
-            local repo=$1 dir=$2 branch="(being tested)"
+            local repo=$1 dir=$2 branch="(being tested)" try
             shift 2
             if [ ! -e "$dir" ]; then
               branch=$(ref "$repo")
-              git clone -q "$@" --branch "$branch" "https://github.com/melt-umn/$repo.git" "$dir"
+              for try in 1 2 3 4; do
+                git clone -q "$@" --branch "$branch" "https://github.com/melt-umn/$repo.git" "$dir" && break
+                rm -rf "$dir"
+                [ "$try" = 4 ] && return 1
+                sleep $((try * 15))
+              done
             fi
             echo "| $repo | $branch | $(git -C "$dir" rev-parse --short HEAD) |" >> "$GITHUB_STEP_SUMMARY"
           }
