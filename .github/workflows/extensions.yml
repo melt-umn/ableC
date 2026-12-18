@@ -10,7 +10,10 @@
 # attribute-gramma's NixOS config), keyed by everything that went into them:
 # anything one run builds, later runs with the same inputs reuse, and a check
 # that passed isn't run again for the same inputs. Each job's summary says what
-# it built, and where everything else came from.
+# it built, and where everything else came from. Silver's jars count by what's
+# in them, so ones Silver's CI reused for a new commit, e.g. a pull request's
+# merge, reuse everything built with them before; and CI's own files under
+# .github don't count at all.
 #
 # Everything is built under /tmp/melt, the same path in every runner's private
 # /tmp, because Silver's jars find the jars they use by absolute paths.
@@ -140,7 +143,6 @@ jobs:
         working-directory: /tmp/melt/silver
         run: |
           if [ "$CALLER" = silver ]; then
-            id="silver@$GITHUB_SHA"
             from="upstream: [this run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)"
           else
             if [ -n "${SILVER_COMMIT:-}" ]; then
@@ -155,18 +157,17 @@ jobs:
             run=$(sed -n 's/^run=//p' jars/provenance 2>/dev/null || true)
             echo "commit=${commit:-${SILVER_COMMIT:-$found}}" >>"$GITHUB_OUTPUT"
             if [ -n "$commit" ]; then
-              id="silver@$commit"
-              from="cached: built for ${commit:0:9} in [this run]($run)"
+              from="cached: published for ${commit:0:9} by [this run]($run)"
             else
               # Jars from before CI said where they came from.
-              id="silver-jars@$(cat jars/*.jar | sha256sum | cut -d' ' -f1)"
               from="cached: from before CI recorded runs"
             fi
           fi
+          id="silver-jars@$(cd jars && export LC_ALL=C && sha256sum -- *.jar | sha256sum | cut -d' ' -f1)"
           printf 'silver\tjars\t%s\n' "$from" >>"$CI_CACHE_REPORT"
           echo "$MELT/silver/support/bin" >>"$GITHUB_PATH"
           echo "SILVER_ID=$id" >>"$GITHUB_ENV"
-          echo "ABLEC_KEY=$(ci-cache key ableC "$id" "$(git -C "$ABLEC_BASE" rev-parse 'HEAD^{tree}')")" >>"$GITHUB_ENV"
+          echo "ABLEC_KEY=$(ci-cache key ableC "$id" "$(ci-cache tree "$ABLEC_BASE")" ./build)" >>"$GITHUB_ENV"
 
       - name: Build ableC
         working-directory: /tmp/melt/ableC
@@ -276,7 +277,7 @@ jobs:
               parts+=("$dep=${key[$dep]}")
             done
             key[$ext]=$(ci-cache key extension "$ext" "$ABLEC_KEY" \
-              "$(git -C "$EXTS_BASE/$ext" rev-parse 'HEAD^{tree}')" "$(command_for "$ext")" "${parts[@]}")
+              "$(ci-cache tree "$EXTS_BASE/$ext")" "$(command_for "$ext")" "${parts[@]}")
             order+=("$ext")
           }
           command_for() {
