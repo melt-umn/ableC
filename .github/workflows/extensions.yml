@@ -53,11 +53,11 @@ jobs:
     # A newer push to the same branch cancels this.
     concurrency:
       group: ${{ github.repository }}-${{ github.workflow }}-${{ github.ref }}-ableC
+      cancel-in-progress: true
     # The Silver commit whose jars this job used, so the extensions use the
     # same ones even if Silver's CI publishes newer ones in the meantime.
     outputs:
       silver-commit: ${{ steps.jars.outputs.commit }}
-      cancel-in-progress: true
     steps:
       - &get
         name: Get Silver, ableC and extensions
@@ -66,34 +66,46 @@ jobs:
           : >"$CI_CACHE_REPORT"
           : >"$MELT/repos"
 
-          # GitHub sometimes fails requests; these retry.
+          # GitHub sometimes fails requests, or leaves them hanging when
+          # every job clones at once; these retry. A transfer that stalls
+          # gives up after 30s, and anything else after 2 minutes, not git's
+          # 5. Waits are staggered, so jobs don't all retry together.
+          export GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=30
+          backoff() {
+            sleep $(($1 * 10 + RANDOM % 10))
+          }
+          # Makes DIR with the rest of the arguments, starting over each time:
+          # a clone can fail after making it, e.g. getting a partial clone's
+          # files.
           retry() {
-            local try
-            for try in 1 2 3 4; do
+            local dir=$1 try
+            shift
+            for try in 1 2 3 4 5; do
               "$@" && return
-              [ "$try" = 4 ] && return 1
-              sleep $((try * 15))
+              rm -rf "$dir"
+              [ "$try" = 5 ] && return 1
+              backoff "$try"
             done
           }
           # Prints the branch to use for a repository: ours if it has it, else
           # develop. Only "no such branch" falls back to develop.
           ref() {
             local try rc
-            for try in 1 2 3 4; do
+            for try in 1 2 3 4 5; do
               rc=0
-              git ls-remote --exit-code --heads "https://github.com/melt-umn/$1.git" "$BRANCH" >/dev/null || rc=$?
+              timeout 60 git ls-remote --exit-code --heads "https://github.com/melt-umn/$1.git" "$BRANCH" >/dev/null || rc=$?
               case $rc in
                 0) echo "$BRANCH"; return ;;
                 2) echo develop; return ;;
               esac
-              sleep $((try * 15))
+              backoff "$try"
             done
             echo "Couldn't look up $1's branches." >&2
             return 1
           }
           fetch_commit() {
-            git init -q "$2"
-            git -C "$2" fetch -q --depth 1 "https://github.com/melt-umn/$1.git" "$GITHUB_SHA"
+            git init -q "$2" &&
+              timeout 120 git -C "$2" fetch -q --depth 1 "https://github.com/melt-umn/$1.git" "$GITHUB_SHA"
           }
           # Gets a repository: the caller as of the commit being tested, and
           # anything else from the branch ref picks.
@@ -103,11 +115,11 @@ jobs:
             [ -e "$dir" ] && return
             if [ "$repo" = "$CALLER" ]; then
               branch="(being tested)"
-              retry fetch_commit "$repo" "$dir"
+              retry "$dir" fetch_commit "$repo" "$dir"
               git -C "$dir" checkout -q FETCH_HEAD
             else
               branch=$(ref "$repo")
-              retry git clone -q "$@" --branch "$branch" "https://github.com/melt-umn/$repo.git" "$dir"
+              retry "$dir" timeout 120 git clone -q "$@" --branch "$branch" "https://github.com/melt-umn/$repo.git" "$dir"
             fi
             printf '%s\t%s\t%s\n' "$repo" "$branch" "$(git -C "$dir" rev-parse HEAD)" >>"$MELT/repos"
           }
