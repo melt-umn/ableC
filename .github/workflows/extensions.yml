@@ -299,8 +299,8 @@ jobs:
 
           # One Silver compile at a time: each wants up to 9G of heap.
           standard="make build && make -j4 libraries"
-          # carbles-ai's code needs C17's meaning of "()" in declarations.
-          carbles="make CFLAGS=-std=gnu17"
+          # carbles-ai isn't built with extension.mk, so it has neither target.
+          carbles="make"
           declare -A key
           order=()
           key_of() {
