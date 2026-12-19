@@ -157,7 +157,7 @@ jobs:
             run=$(sed -n 's/^run=//p' jars/provenance 2>/dev/null || true)
             echo "commit=${commit:-${SILVER_COMMIT:-$found}}" >>"$GITHUB_OUTPUT"
             if [ -n "$commit" ]; then
-              from="cached: published for ${commit:0:9} by [this run]($run)"
+              from="cached: published for ${commit:0:9} by [silver run ${run##*/}]($run)"
             else
               # Jars from before CI said where they came from.
               from="cached: from before CI recorded runs"
@@ -196,11 +196,20 @@ jobs:
           status() {
             awk -F '\t' -v l="$1" '$1 == l { s = $2 "\t" $3 } END { print s }' "$CI_CACHE_REPORT"
           }
+          # "this run", or which other one.
+          run_link() {
+            if [ "$1" = "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" ]; then
+              echo "[this run]($1)"
+            else
+              repo=${1%/actions/runs/*}
+              echo "[${repo##*/} run ${1##*/}]($1)"
+            fi
+          }
           describe() {
             case $1 in
               built | passed) echo "$1 here" ;;
-              cached) echo "cached: built in [this run]($2)" ;;
-              "passed before") echo "passed before, in [this run]($2)" ;;
+              cached) echo "cached: built in $(run_link "$2")" ;;
+              "passed before") echo "passed before, in $(run_link "$2")" ;;
               jars) echo "$2" ;;
               "") echo "not needed" ;;
               *) echo "$1" ;;
