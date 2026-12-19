@@ -31,6 +31,11 @@ on:
 permissions:
   contents: read
 
+# Rather than bash -e, so a failure in a pipeline fails the step too.
+defaults:
+  run:
+    shell: bash
+
 env:
   BRANCH: ${{ github.head_ref || github.ref_name }}
   CALLER: ${{ github.event.repository.name }}
@@ -157,11 +162,20 @@ jobs:
           if [ "$CALLER" = silver ]; then
             from="upstream: [this run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)"
           else
+            args=()
             if [ -n "${SILVER_COMMIT:-}" ]; then
-              ./fetch-jars "$SILVER_COMMIT" --unstable | tee "$MELT/fetch-jars.log"
-            else
-              ./fetch-jars | tee "$MELT/fetch-jars.log"
+              args=("$SILVER_COMMIT" --unstable)
             fi
+            # fetch-jars asks GitHub where develop is, which sometimes hangs
+            # for minutes or fails; this tries again.
+            for try in 1 2 3 4 5; do
+              rc=0
+              timeout 180 ./fetch-jars "${args[@]}" >"$MELT/fetch-jars.log" 2>&1 || rc=$?
+              cat "$MELT/fetch-jars.log"
+              [ "$rc" = 0 ] && break
+              [ "$try" = 5 ] && exit "$rc"
+              sleep $((try * 10 + RANDOM % 10))
+            done
             # The commit fetch-jars found jars for, as it walked Silver's
             # history; none if it fell back to the stable jars.
             found=$(awk '/^Looking for jars from past commit / { c = $NF } /^Found jars from this commit/ { print c }' "$MELT/fetch-jars.log")
